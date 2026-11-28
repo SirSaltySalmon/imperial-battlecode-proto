@@ -61,6 +61,11 @@ deterministic, so every worker would compute the same thing.
 - **Every worker gets** its own `CARGO_TARGET_DIR`, `RUSTC_WRAPPER=sccache`, and a `CARGO_BUILD_JOBS` that keeps
 the machine's total within its memory.
 - **Wait for background jobs to notify.** No `until ...; do sleep` loops, and no foreground waits on a build.
+- **Clean up when a worker's branch lands.** Each worker target directory is 4 to 8 GB and Cargo never deletes
+one, so whoever integrates a branch deletes its `CARGO_TARGET_DIR` (`D:\ibc-targets\<name>`) and removes its
+worktree (`git worktree remove`) once the branch is merged or dropped. Keep the branch and `D:\sccache`.
+Before ending a fan-out, `git worktree list` should show only the worktrees still in use, and
+`D:\ibc-targets` should hold only the targets of branches that are still open.
 
 ## Changing the game
 
