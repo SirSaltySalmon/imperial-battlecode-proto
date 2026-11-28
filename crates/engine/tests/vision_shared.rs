@@ -99,12 +99,13 @@ fn teammates_hear_the_same_sounds() {
 }
 
 /// Unit 0 shoots unit 2 down the open row and is moved behind the wall while the bullet flies. Returns the
-/// match on the tick the bullet lands. Ten tiles apart: further than a sidearm bullet flies in one tick, and
-/// inside its reach.
+/// match on the tick the bullet lands. Just under nine tiles apart: further than a sidearm bullet flies in one
+/// tick, and inside its nine-tile reach.
 fn shoot_then_hide(target_hp: i32) -> Match {
     let mut m = setup();
-    place(&mut m, 0, c(6, 6), EAST);
-    place(&mut m, 2, c(16, 6), WEST);
+    let target = (16 * TILE + 300, c(16, 6).1);
+    place(&mut m, 0, c(7, 6), EAST);
+    place(&mut m, 2, target, WEST);
     m.world.units[2].hp = target_hp;
     m.step();
     let aim = angle(m.world.units[0].pos, m.world.units[2].pos);
@@ -117,7 +118,7 @@ fn shoot_then_hide(target_hp: i32) -> Match {
     }
     assert!(!m.world.projectiles.is_empty() && m.world.events.is_empty(), "the bullet is in flight");
     place(&mut m, 0, c(6, 2), EAST);
-    place(&mut m, 2, c(16, 6), NORTH);
+    place(&mut m, 2, target, NORTH);
     for _ in 0..4 {
         m.step();
         if m.world.events.iter().any(|e| e.kind == EVENT_DAMAGE) {

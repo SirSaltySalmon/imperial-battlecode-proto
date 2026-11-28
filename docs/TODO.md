@@ -43,7 +43,8 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   replays before acting on it. Per-stage tables are in the integration PR. Tune one change at a time.
 - [ ] **Pistol and rifle after the firing model.** With no movement spread and no kick, the pistol kills at
   20 tiles and the rifle is strong at every range (unit 3's note). Re-measure kills by weapon, then tune.
-  Decided 2026-11-27: the pistol's range drops to 10 tiles (8, or even 5, if still too strong). The rifle is
+  Decided 2026-11-27: the pistol's range drops to 10 tiles (8, or even 5, if still too strong); it is 9
+  since 2026-11-28 (`rules/weapons.toml`, league before and after in `docs/rules/combat.md`). The rifle is
   the all-rounder (the Vandal or Phantom role); if it needs toning down, use fire rate or startup. Never add
   recoil kick: bots can compute it away.
 - [ ] **Refused actions during ability startup.** Since thrown abilities gained a startup (unit 5), bots
@@ -58,6 +59,9 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   72% of rounds on `crossfire`, 76% on `tunnels` (the two original maps, defenders spawn next to the sites)
   and 66% on `longwatch`; `postern` is the low one at 38%. `quarry`, `trident`, `agora`, `culvert`,
   `spillway` and `warrens` sit between 45 and 54%. Per-map table: `docs/maps.md`.
+  Since then `longwatch` was changed and `crossfire` and `tunnels` redrawn inside the bands (52 and 54%); on
+  the 9-tile-pistol ruleset `trident`, `fulcrum`, `longwatch` and `bazaar` are the high ones, 63 to 69%
+  (`docs/maps.md`, "League with the reference bots").
 - [ ] **Native and wasm disagree when a bot runs out of fuel.** The five squad bots no longer do: 40 wasm
   matches between them had no out-of-fuel turn (largest turn 297,188 of the 400,000 a buy tick allows),
   because they spread their path searches over the buy ticks and keep the results. `holder` still plans a

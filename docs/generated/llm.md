@@ -607,9 +607,9 @@ Values, straight from `rules/weapons.toml`:
 | `magazine` | 12 | 8 | 15 | 5 | 5 | 20 | 5 |
 | `reload_ticks` | 3 | 4 | 3 | 5 | 5 | 7 | 5 |
 | `bullet_speed` | 8192 | 14336 | 9216 | 8192 | 20480 | 12288 | 20480 |
-| `range` | 15360 | 30720 | 16384 | 9216 | 30720 | 28672 | 24576 |
-| `falloff_start` | 12288 | 16384 | 6144 | 3072 | 24576 | 14336 | 24576 |
-| `falloff_min_pct` | 85 | 70 | 40 | 25 | 86 | 60 | 100 |
+| `range` | 9216 | 30720 | 16384 | 9216 | 30720 | 28672 | 24576 |
+| `falloff_start` | 9216 | 16384 | 6144 | 3072 | 24576 | 14336 | 24576 |
+| `falloff_min_pct` | 100 | 70 | 40 | 25 | 86 | 60 | 100 |
 | `move_pct` | 100 | 90 | 100 | 95 | 80 | 70 | 80 |
 | `kill_reward` | 300 | 200 | 400 | 500 | 100 | 150 | 400 |
 | `unsteady_gain` | 4 | 8 | 2 | 6 | 12 | 12 | 12 |
@@ -625,7 +625,7 @@ per tick with the standard kit; magazine time is holding the trigger braced from
 <!-- generated:derived -->
 | weapon | startup (steady / walked / ran) | ticks per braced shot | damage per pull (close / at range) | full fan width | top speed | range (tiles) | bullet (tiles/tick) | ticks to empty + reload |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 1 / 1 / 2 | 2 | 26 / 22 | 0 | 700 | 15.0 | 8.0 | 24 + 3 |
+| pistol | 1 / 1 / 2 | 2 | 26 / 26 | 0 | 700 | 9.0 | 8.0 | 24 + 3 |
 | rifle | 1 / 2 / 4 | 2 | 66 / 45 | 500 | 630 | 30.0 | 14.0 | 16 + 4 |
 | smg | 1 / 1 / 1 | 1 | 24 / 8 | 200 | 700 | 16.0 | 9.0 | 16 + 3 |
 | shotgun | 1 / 2 / 3 | 4 | 105 / 21 | 1560 | 665 | 9.0 | 8.0 | 18 + 5 |
@@ -637,9 +637,9 @@ per tick with the standard kit; magazine time is holding the trigger braced from
 Roles:
 
 - **pistol**: the free sidearm, and a real gun. Exact single shots and a short startup even after running.
-  It reaches 15 tiles and loses damage only from 12: four hits kill an unarmoured unit, five a light-armoured
-  one and six a heavy one out to about 12.5 tiles, one more hit each at the edge of its reach. The bought
-  guns earn their price by killing faster where they are meant to fight, not by out-ranging it.
+  It reaches 9 tiles, at full damage all the way: four hits kill an unarmoured unit, five a light-armoured
+  one and six a heavy one, and past 9 tiles its bullets are gone. The bought guns earn their price by killing
+  faster where they are meant to fight and, every one but the shotgun, by out-ranging it.
 - **smg**: cheap run-and-gun with the fastest fire rate, a pull every tick, and small hits. Running barely
   unsteadies it, so it starts as fast off a run as standing, and it carries at full speed; short reach, its
   two-pellet fan opens fast under sustained fire, and armour soaks many of its small hits.
@@ -674,7 +674,7 @@ Target with 100 health and no armour:
 <!-- generated:ttk -->
 | weapon | 2 tiles standing | 2 tiles after running | 5 tiles standing | 5 tiles after running | 10 tiles standing | 10 tiles after running | 15 tiles standing | 15 tiles after running | 20 tiles standing | 20 tiles after running |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 8 | 9 | 8 | 9 | 9 | 10 | 11 | 12 | no kill | no kill |
+| pistol | 8 | 9 | 8 | 9 | no kill | no kill | no kill | no kill | no kill | no kill |
 | rifle | 4 | 7 | 6 | 9 | 6 | 9 | 11 | 14 | 11 | 14 |
 | smg | 6 | 6 | 6 | 6 | 14 | 14 | 28 | 28 | no kill | no kill |
 | shotgun | 2 | 4 | 6 | 8 | no kill | no kill | no kill | no kill | no kill | no kill |
@@ -688,7 +688,7 @@ Target with 100 health and the lightest armour in the shop:
 <!-- generated:ttk-light -->
 | weapon | 2 tiles standing | 2 tiles after running | 5 tiles standing | 5 tiles after running | 10 tiles standing | 10 tiles after running | 15 tiles standing | 15 tiles after running | 20 tiles standing | 20 tiles after running |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 10 | 11 | 10 | 11 | 11 | 12 | 13 | 14 | no kill | no kill |
+| pistol | 10 | 11 | 10 | 11 | no kill | no kill | no kill | no kill | no kill | no kill |
 | rifle | 4 | 7 | 8 | 11 | 8 | 11 | 13 | 16 | 15 | 18 |
 | smg | 7 | 7 | 7 | 7 | 17 | 17 | 37 | 37 | no kill | no kill |
 | shotgun | 6 | 8 | 10 | 12 | no kill | no kill | no kill | no kill | no kill | no kill |
@@ -702,7 +702,7 @@ Target with 100 health and the heaviest armour in the shop:
 <!-- generated:ttk-armor -->
 | weapon | 2 tiles standing | 2 tiles after running | 5 tiles standing | 5 tiles after running | 10 tiles standing | 10 tiles after running | 15 tiles standing | 15 tiles after running | 20 tiles standing | 20 tiles after running |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 12 | 13 | 12 | 13 | 13 | 14 | 15 | 16 | no kill | no kill |
+| pistol | 12 | 13 | 12 | 13 | no kill | no kill | no kill | no kill | no kill | no kill |
 | rifle | 6 | 9 | 10 | 13 | 10 | 13 | 15 | 18 | 17 | 20 |
 | smg | 8 | 8 | 10 | 10 | 23 | 23 | 43 | 43 | no kill | no kill |
 | shotgun | 6 | 8 | 10 | 12 | no kill | no kill | no kill | no kill | no kill | no kill |
@@ -713,6 +713,25 @@ Target with 100 health and the heaviest armour in the shop:
 
 These are duels against a target that stands still. A target that strafes at range dodges any single shot
 aimed where it stood (the bullet takes time to arrive), so real fights take longer and reward leading.
+
+### The pistol's range, 15 tiles to 9 (2026-11-28)
+
+`range` 15360 to 9216, and no falloff (`falloff_start` = `range`, `falloff_min_pct` 100; it was 85% from 12
+tiles). Ruleset `8738e66cbe90cb90` before, `03b745e5b1c47d09` after; the same maps, the eight reference bots,
+`ibc-bench balance --maps maps --seeds 3`, fuel metered, 2688 games each (2516 distinct).
+
+| | Before | After |
+|---|---|---|
+| Pistol's share of kills | 21.2% | 19.8% |
+| Pistol kill index (1 is average) | 1.01 | 0.96 |
+| Kill index, rifle / smg / shotgun / marksman / lmg / hunter | 1.16 / 1.10 / 0.57 / 1.05 / 0.93 / 0.67 | 1.17 / 1.12 / 0.58 / 1.08 / 0.93 / 0.64 |
+| Mean kill distance (tiles) | 6.75 [6.68, 6.83] | 6.59 [6.51, 6.66] |
+| Attackers win rounds, pool | 57.5% [56.2, 58.8] | 58.6% [57.3, 59.9] |
+
+A small step: the pistol goes from just above an average weapon to just below. The pool-wide attacker share
+did not move beyond its interval; per map the largest shifts were `fulcrum` 59.9% to 66.5% and `bazaar` 69.2%
+to 63.1%, both with overlapping intervals (192 games a map). Native, 5 seeds, the pool read 56.6% [55.6, 57.6]
+before and 58.0% [57.0, 59.1] after.
 
 ---
 
@@ -1271,7 +1290,7 @@ still loads and reads the prefix of each record it knows; what changed is what s
 
 # Ruleset reference
 
-Ruleset hash `8738e66cbe90cb90`. Every value as the engine loads it, defaults and clamps applied. Bots read the same numbers at runtime through `T_RULES_CORE`, `T_WEAPON`, `T_ABILITY`, `T_ITEM` and `T_KIT`: never hard-code them. Distances are fixed-point (1024 per tile), angles 65536 per full turn, times in ticks. The mechanics are in `docs/RULES.md` and `docs/rules/`.
+Ruleset hash `03b745e5b1c47d09`. Every value as the engine loads it, defaults and clamps applied. Bots read the same numbers at runtime through `T_RULES_CORE`, `T_WEAPON`, `T_ABILITY`, `T_ITEM` and `T_KIT`: never hard-code them. Distances are fixed-point (1024 per tile), angles 65536 per full turn, times in ticks. The mechanics are in `docs/RULES.md` and `docs/rules/`.
 
 ## Core
 
@@ -1367,9 +1386,9 @@ A language without a row gets the `default` row. The fuel multiplier scales ever
 | `magazine` | 12 | 8 | 15 | 5 | 5 | 20 | 5 |  |
 | `reload_ticks` | 3 | 4 | 3 | 5 | 5 | 7 | 5 |  |
 | `bullet_speed` | 8192 | 14336 | 9216 | 8192 | 20480 | 12288 | 20480 | Units per tick. |
-| `range` | 15360 | 30720 | 16384 | 9216 | 30720 | 28672 | 24576 |  |
-| `falloff_start` | 12288 | 16384 | 6144 | 3072 | 24576 | 14336 | 24576 | Damage is full up to `falloff_start`, then scales linearly to `falloff_min_pct` at `range`. |
-| `falloff_min_pct` | 85 | 70 | 40 | 25 | 86 | 60 | 100 |  |
+| `range` | 9216 | 30720 | 16384 | 9216 | 30720 | 28672 | 24576 |  |
+| `falloff_start` | 9216 | 16384 | 6144 | 3072 | 24576 | 14336 | 24576 | Damage is full up to `falloff_start`, then scales linearly to `falloff_min_pct` at `range`. |
+| `falloff_min_pct` | 100 | 70 | 40 | 25 | 86 | 60 | 100 |  |
 | `move_pct` | 100 | 90 | 100 | 95 | 80 | 70 | 80 | Percent of max run speed while holding this weapon. |
 | `kill_reward` | 300 | 200 | 400 | 500 | 100 | 150 | 400 |  |
 | `slot` | 1 | 0 | 0 | 0 | 0 | 0 | 0 |  |
@@ -1391,9 +1410,9 @@ unsteady_max. Movement adds no spread. Formulas, a table of these values and mea
 in docs/rules/combat.md; after editing this file regenerate its tables (that file says how).
 
 (above [[weapon]] "pistol")
-Free sidearm everyone carries: exact single shots and a short startup even off a run. It reaches fifteen tiles
-and loses damage only from twelve, so four hits kill (five through light armour, six through heavy) out to
-about twelve and a half tiles. A bought gun earns its price by killing faster where it is meant to fight.
+Free sidearm everyone carries: exact single shots and a short startup even off a run. It reaches nine tiles
+at full damage, so four hits kill (five through light armour, six through heavy) anywhere inside its range and
+nothing past it. A bought gun earns its price by killing faster where it is meant to fight, and by reaching.
 
 (above [[weapon]] "rifle")
 All-rounder: a tight three-bullet burst that reaches across the map if you stand still and pace your fire.
@@ -2364,8 +2383,8 @@ that on a buy tick and ten times on its first tick (the draft, where `Bot::new` 
 
 | Map | Tiles (floor) | `Navigator::new` | Whole field | First `go` to a new goal |
 |---|---:|---:|---:|---:|
-| `tunnels` | 312 (208) | 22,500 | 45,800 | 35,700 |
-| `crossfire` | 544 (396) | 37,500 | 80,900 | 39,100 |
+| `tunnels` | 312 (208) | 22,600 | 47,400 | 36,700 |
+| `crossfire` | 544 (392) | 37,600 | 81,200 | 39,600 |
 | `delta` | 1,221 (850) | 82,500 | 152,800 | 41,900 |
 | `steppe` | 1,496 (856) | 99,300 | 158,500 | 42,300 |
 
@@ -2397,7 +2416,7 @@ new tile every tick.
 - `pub fn new() -> Pathfinder` (`Pathfinder`)
 - `pub fn path_len(&mut self, grid: &Grid, from: (i32, i32), goal: (i32, i32)) -> Option<i32>` (`Pathfinder`): Path length in world units from `from` to `goal` (tile resolution), or `None` if unreachable. Always exact, so on a goal that is new and far away it does the whole search in this call: about 200 fuel per floor tile, 80,000 on `crossfire` and 160,000 on `steppe`. About 210 once the field reaches `from`. Use it in the draft or the buy phase for new goals, not mid-fight.
 - `pub fn next_waypoint(&mut self, grid: &Grid, from: (i32, i32), goal: (i32, i32)) -> Option<(i32, i32)>` (`Pathfinder`): The point to walk towards right now to get from `from` to `goal`: the goal itself when it is in this tile or the next one, otherwise the centre of the next tile on a shortest path. `None` if there is no path, or if the search for a new goal needs more calls to reach `from` (work per call is capped so a turn never blows its fuel; ask again next tick). A call settles at most 160 tiles, up to 45,000 fuel; about 500 once the field reaches `from`.
-- `pub fn complete(&mut self, grid: &Grid, goal: (i32, i32), budget: u32) -> bool` (`Pathfinder`): Build the whole distance field to `goal` and keep it for the rest of the match: it is never evicted, so `path_len`, `next_waypoint` and `Navigator::go` to this goal tile are lookups from anywhere. Settles at most `budget` tiles in this call (`u32::MAX` for all, about 200 fuel each: 46,000 on `tunnels`, 160,000 on `steppe`) and returns true once the field is whole; false if the budget ran out (call again, it carries on). Made for the first tick: site centres and spawns.
+- `pub fn complete(&mut self, grid: &Grid, goal: (i32, i32), budget: u32) -> bool` (`Pathfinder`): Build the whole distance field to `goal` and keep it for the rest of the match: it is never evicted, so `path_len`, `next_waypoint` and `Navigator::go` to this goal tile are lookups from anywhere. Settles at most `budget` tiles in this call (`u32::MAX` for all, about 200 fuel each: 47,000 on `tunnels`, 160,000 on `steppe`) and returns true once the field is whole; false if the budget ran out (call again, it carries on). Made for the first tick: site centres and spawns.
 - `pub struct Navigator`: Grid + pathfinder + stuck detection: call `go` every tick you want to travel somewhere.
 - `pub fn new() -> Navigator` (`Navigator`): Loads the map grid from the host (`Grid::load`, about 70 fuel per map tile): once, in `Bot::new`.
 - `pub fn go(&mut self, me: &UnitInfo, x: i32, y: i32, speed: i32) -> Result<bool, Error>` (`Navigator`): Walk towards (x, y) around walls at `speed` (capped at the run speed). Returns `Ok(true)` once there (no move issued), `Ok(false)` while travelling. If no path exists it walks straight at the goal, and so it does while the field of a new goal is still growing towards it (`next_waypoint`: up to 45,000 fuel a call). About 850 fuel a call once the field reaches the unit.

@@ -430,7 +430,7 @@ fn hits_to_kill(damage: i32, armor: i32) -> i32 {
 }
 
 #[test]
-fn the_sidearm_kills_in_four_five_and_six_hits_across_most_of_its_reach() {
+fn the_sidearm_kills_in_four_five_and_six_hits_across_its_whole_reach() {
     let r = Ruleset::builtin();
     let pistol = r.weapons[weapon_id(&r, "pistol") as usize];
     let mut armour: Vec<i32> = r
@@ -441,13 +441,14 @@ fn the_sidearm_kills_in_four_five_and_six_hits_across_most_of_its_reach() {
         .collect();
     armour.sort();
     armour.insert(0, 0);
-    // No armour, light, heavy: 4, 5, 6 hits out to 12.5 tiles of flight, where falloff starts to cost a hit.
-    for travelled in (0..=12 * TILE + TILE / 2).step_by(128) {
+    // No armour, light, heavy: 4, 5, 6 hits at any distance it reaches; it has no falloff.
+    for travelled in (0..=pistol.range).step_by(128) {
         let d = damage_at(&pistol, travelled);
         let hits: Vec<i32> = armour.iter().map(|&a| hits_to_kill(d, a)).collect();
         assert_eq!(hits, [4, 5, 6], "{d} damage after {travelled} units");
     }
-    // It reaches fifteen tiles and still kills at the edge.
-    assert_eq!(pistol.range, 15 * TILE);
-    assert!(ttk(pistol.id, 15, false, 0).is_some());
+    // It reaches nine tiles, kills at the edge and not past it.
+    assert_eq!(pistol.range, 9 * TILE);
+    assert!(ttk(pistol.id, 8, false, 0).is_some());
+    assert!(ttk(pistol.id, 10, false, 0).is_none());
 }

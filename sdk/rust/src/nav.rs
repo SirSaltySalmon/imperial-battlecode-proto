@@ -21,8 +21,8 @@
 //!
 //! | Map | Tiles (floor) | `Navigator::new` | Whole field | First `go` to a new goal |
 //! |---|---:|---:|---:|---:|
-//! | `tunnels` | 312 (208) | 22,500 | 45,800 | 35,700 |
-//! | `crossfire` | 544 (396) | 37,500 | 80,900 | 39,100 |
+//! | `tunnels` | 312 (208) | 22,600 | 47,400 | 36,700 |
+//! | `crossfire` | 544 (392) | 37,600 | 81,200 | 39,600 |
 //! | `delta` | 1,221 (850) | 82,500 | 152,800 | 41,900 |
 //! | `steppe` | 1,496 (856) | 99,300 | 158,500 | 42,300 |
 //!
@@ -294,7 +294,7 @@ impl Pathfinder {
     /// Build the whole distance field to `goal` and keep it for the rest of the match: it is never
     /// evicted, so `path_len`, `next_waypoint` and `Navigator::go` to this goal tile are lookups from
     /// anywhere. Settles at most `budget` tiles in this call (`u32::MAX` for all, about 200 fuel each:
-    /// 46,000 on `tunnels`, 160,000 on `steppe`) and returns true once the field is whole; false if the
+    /// 47,000 on `tunnels`, 160,000 on `steppe`) and returns true once the field is whole; false if the
     /// budget ran out (call again, it carries on). Made for the first tick: site centres and spawns.
     pub fn complete(&mut self, grid: &Grid, goal: (i32, i32), budget: u32) -> bool {
         let g = tile_of(goal.0, goal.1);

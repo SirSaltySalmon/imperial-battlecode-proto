@@ -180,8 +180,9 @@ rounds, 40-tick fuse, 7-tick defuse, 24-tile vision, 8-tile footstep radius.
 Guidelines that the numbers come from:
 
 - **Put sites near the middle of the long axis, not next to the defender spawn.** Sites at about 60% of the
-  way from the attackers give both teams a real run. The two original maps have the defenders 5 to 12
-  ticks from their sites and an advantage of 24 to 35 ticks.
+  way from the attackers give both teams a real run. The two original maps had the defenders 5 to 12
+  ticks from their sites and an advantage of 23 to 35 ticks; both were redrawn for this (see
+  "Side-balance fixes").
 - **Keep the spawns within about 36 tiles of travel.** The first drafts of four maps were 40 to 44 tiles
   wide; the navigation test (cross the map and come back in one round) failed on them and attackers who
   walked won 70 to 85% of rounds, because defenders that pushed out never met them. Narrowing those maps
@@ -224,26 +225,26 @@ outside a band on purpose; say so in its row of the gallery.
 
 Times are ticks, one value per site. Renders show the fastest attacker (orange) and defender (blue) route
 to each site and the chokepoint tiles (magenta). League attackers: share of rounds the attacking side won, with its 95% interval, over the eight
-reference bots against each other on both sides, 3 seeds (details under "League with the reference bots"). A
-figure marked * was measured again after the map changed: 20 seeds, native, interval clustered by seed (see
-"Side-balance fixes").
+reference bots against each other on both sides, 3 seeds, fuel metered (details under "League with the
+reference bots"). A figure marked * is the map's own 20-seed measurement, native, interval clustered by seed
+(see "Side-balance fixes"): three seeds are too few to place those two maps.
 
 | Map | Size | Attackers to site | Defenders to site | Advantage | Rotation | Routes | Longest sightline (tiles) | Flags | League attackers |
 |---|---|---|---|---|---|---|---|---|---|
-| [`agora`](../maps/agora.ibcmap)<br>![agora](../maps/renders/agora.svg) | 5v5, 32x27, 2 sites | 31 / 31 | 25 / 25 | 6 / 6 | 28 | 3 / 3 | 24.1 | 0 | 47.8% [43.6, 52.0] |
-| [`bazaar`](../maps/bazaar.ibcmap)<br>![bazaar](../maps/renders/bazaar.svg) | 5v5, 36x27, 2 sites | 34 / 35 | 19 / 19 | 15 / 16 | 26 | 5 / 5 | 17.3 | 0 | 61.3% [55.7, 66.9] |
-| [`crossfire`](../maps/crossfire.ibcmap)<br>![crossfire](../maps/renders/crossfire.svg) | 5v5, 32x17, 2 sites | 40 / 43 | 5 / 12 | 35 / 31 | 18 | 3 / 3 | 30.6 | 6 | 68.8% [66.8, 70.8]* |
-| [`culvert`](../maps/culvert.ibcmap)<br>![culvert](../maps/renders/culvert.svg) | 3v3, 30x21, 2 sites | 30 / 35 | 15 / 19 | 15 / 16 | 24 | 3 / 4 | 22.0 | 0 | 51.0% [46.0, 56.1] |
-| [`delta`](../maps/delta.ibcmap)<br>![delta](../maps/renders/delta.svg) | 5v5, 37x33, 3 sites | 31 / 34 / 31 | 20 / 17 / 21 | 11 / 17 / 10 | 13 / 25 / 13 | 5 / 5 / 5 | 24.6 | 0 | 51.9% [47.8, 56.1] |
-| [`fulcrum`](../maps/fulcrum.ibcmap)<br>![fulcrum](../maps/renders/fulcrum.svg) | 5v5, 37x31, 2 sites | 33 / 33 | 18 / 19 | 15 / 14 | 28 | 4 / 4 | 22.8 | 0 | 48.5% [43.5, 53.5] |
-| [`longwatch`](../maps/longwatch.ibcmap)<br>![longwatch](../maps/renders/longwatch.svg) | 5v5, 36x29, 2 sites | 34 / 34 | 24 / 24 | 10 / 10 | 28 | 5 / 5 | 19.4 | 0 | 51.5% [47.8, 55.1]* |
-| [`postern`](../maps/postern.ibcmap)<br>![postern](../maps/renders/postern.svg) | 3v3, 28x19, 2 sites | 27 / 27 | 18 / 18 | 9 / 9 | 18 | 3 / 3 | 22.2 | 0 | 53.7% [48.0, 59.4] |
-| [`quarry`](../maps/quarry.ibcmap)<br>![quarry](../maps/renders/quarry.svg) | 4v4, 34x23, 2 sites | 32 / 30 | 22 / 23 | 10 / 7 | 24 | 4 / 3 | 24.3 | 0 | 48.8% [44.1, 53.5] |
-| [`spillway`](../maps/spillway.ibcmap)<br>![spillway](../maps/renders/spillway.svg) | 5v5, 25x40, 2 sites | 42 / 39 | 24 / 21 | 18 / 18 | 22 | 3 / 3 | 22.3 | 0 | 61.9% [57.6, 66.2] |
-| [`steppe`](../maps/steppe.ibcmap)<br>![steppe](../maps/renders/steppe.svg) | 5v5, 44x34, 2 sites | 32 / 46 | 15 / 32 | 17 / 14 | 26 | 3 / 4 | 24.5 | 0 | 51.3% [47.6, 55.0] |
-| [`trident`](../maps/trident.ibcmap)<br>![trident](../maps/renders/trident.svg) | 5v5, 33x27, 3 sites | 31 / 27 / 32 | 25 / 21 / 25 | 6 / 6 / 7 | 16 / 30 / 16 | 5 / 5 / 5 | 24.7 | 0 | 60.0% [55.0, 65.0] |
-| [`tunnels`](../maps/tunnels.ibcmap)<br>![tunnels](../maps/renders/tunnels.svg) | 3v3, 24x13, 2 sites | 29 / 32 | 6 / 6 | 23 / 26 | 14 | 2 / 2 | 21.0 | 6 | 48.1% [44.1, 52.2]* |
-| [`warrens`](../maps/warrens.ibcmap)<br>![warrens](../maps/renders/warrens.svg) | 5v5, 35x25, 2 sites | 39 / 39 | 21 / 21 | 18 / 18 | 28 | 3 / 3 | 22.2 | 0 | 47.1% [42.4, 51.7] |
+| [`agora`](../maps/agora.ibcmap)<br>![agora](../maps/renders/agora.svg) | 5v5, 32x27, 2 sites | 31 / 31 | 25 / 25 | 6 / 6 | 28 | 3 / 3 | 24.1 | 0 | 57.5% [53.7, 61.2] |
+| [`bazaar`](../maps/bazaar.ibcmap)<br>![bazaar](../maps/renders/bazaar.svg) | 5v5, 36x27, 2 sites | 34 / 35 | 19 / 19 | 15 / 16 | 26 | 5 / 5 | 17.3 | 0 | 63.1% [57.7, 68.6] |
+| [`crossfire`](../maps/crossfire.ibcmap)<br>![crossfire](../maps/renders/crossfire.svg) | 5v5, 32x17, 2 sites | 29 / 32 | 13 / 14 | 16 / 18 | 18 | 3 / 3 | 23.1 | 0 | 52.4% [50.9, 53.9]* |
+| [`culvert`](../maps/culvert.ibcmap)<br>![culvert](../maps/renders/culvert.svg) | 3v3, 30x21, 2 sites | 30 / 35 | 15 / 19 | 15 / 16 | 24 | 3 / 4 | 22.0 | 0 | 56.8% [50.9, 62.8] |
+| [`delta`](../maps/delta.ibcmap)<br>![delta](../maps/renders/delta.svg) | 5v5, 37x33, 3 sites | 31 / 34 / 31 | 20 / 17 / 21 | 11 / 17 / 10 | 13 / 25 / 13 | 5 / 5 / 5 | 24.6 | 0 | 62.7% [57.5, 68.0] |
+| [`fulcrum`](../maps/fulcrum.ibcmap)<br>![fulcrum](../maps/renders/fulcrum.svg) | 5v5, 37x31, 2 sites | 33 / 33 | 18 / 19 | 15 / 14 | 28 | 4 / 4 | 22.8 | 0 | 66.5% [61.5, 71.5] |
+| [`longwatch`](../maps/longwatch.ibcmap)<br>![longwatch](../maps/renders/longwatch.svg) | 5v5, 36x29, 2 sites | 34 / 34 | 24 / 24 | 10 / 10 | 28 | 5 / 5 | 19.4 | 0 | 64.7% [60.9, 68.5] |
+| [`postern`](../maps/postern.ibcmap)<br>![postern](../maps/renders/postern.svg) | 3v3, 28x19, 2 sites | 27 / 27 | 18 / 18 | 9 / 9 | 18 | 3 / 3 | 22.2 | 0 | 51.0% [45.6, 56.3] |
+| [`quarry`](../maps/quarry.ibcmap)<br>![quarry](../maps/renders/quarry.svg) | 4v4, 34x23, 2 sites | 32 / 30 | 22 / 23 | 10 / 7 | 24 | 4 / 3 | 24.3 | 0 | 60.5% [55.7, 65.3] |
+| [`spillway`](../maps/spillway.ibcmap)<br>![spillway](../maps/renders/spillway.svg) | 5v5, 25x40, 2 sites | 42 / 39 | 24 / 21 | 18 / 18 | 22 | 3 / 3 | 22.3 | 0 | 55.6% [51.5, 59.8] |
+| [`steppe`](../maps/steppe.ibcmap)<br>![steppe](../maps/renders/steppe.svg) | 5v5, 44x34, 2 sites | 32 / 46 | 15 / 32 | 17 / 14 | 26 | 3 / 4 | 24.5 | 0 | 51.7% [47.2, 56.1] |
+| [`trident`](../maps/trident.ibcmap)<br>![trident](../maps/renders/trident.svg) | 5v5, 33x27, 3 sites | 31 / 27 / 32 | 25 / 21 / 25 | 6 / 6 / 7 | 16 / 30 / 16 | 5 / 5 / 5 | 24.7 | 0 | 69.2% [64.8, 73.6] |
+| [`tunnels`](../maps/tunnels.ibcmap)<br>![tunnels](../maps/renders/tunnels.svg) | 3v3, 24x13, 2 sites | 25 / 27 | 10 / 9 | 15 / 18 | 14 | 3 / 3 | 21.0 | 0 | 54.3% [49.9, 58.6]* |
+| [`warrens`](../maps/warrens.ibcmap)<br>![warrens](../maps/renders/warrens.svg) | 5v5, 35x25, 2 sites | 39 / 39 | 21 / 21 | 18 / 18 | 28 | 3 / 3 | 22.2 | 0 | 44.4% [39.6, 49.2] |
 
 | Map | Identity |
 |---|---|
@@ -259,7 +260,8 @@ figure marked * was measured again after the map changed: 20 seeds, native, inte
 | `postern` | 3v3. Small and fast: three one-tile entrances per site, 18-tick rotation |
 | `culvert` | 3v3, diagonal. Spawns in opposite corners, sites in the other two, so each site has a different timing |
 | `quarry` | 4v4. A central pit full of low cover that you can shoot across but not run through, sites above and below it |
-| `crossfire`, `tunnels` | The two original maps. `crossfire`'s sites were filled from a plus to a 3x3 so every tile inside the bounding box is plantable (see "Site fill"); `tunnels` has five tiles changed to take away the attackers' edge (see "Side-balance fixes"). They predate the bands: defenders start next to the sites (advantage 23 to 35 ticks) and `crossfire` has 30-tile sightlines |
+| `crossfire` | Lane map, wide and shallow: 32x17, the smallest 5v5 map, three lanes running its length and a wall line at x 19 with three doors (rows 4 to 5, 8, 11 to 12) that every attack goes through. The sites sit just behind that wall, top and bottom, the defenders spawn in a pocket between and behind them, and the attackers start in the north-west corner, so site 2 is the far one for them. The longest lines, 23 tiles, run down the outer lanes. One of the two original maps, redrawn inside the bands (see "Side-balance fixes") |
+| `tunnels` | 3v3, the smallest map: 24x13. Every way to a site is a one-tile hole in the wall at x 17: north, south, and the middle lane, which runs 21 tiles straight from the attackers' side into the defender spawn pocket between two low-cover windows. 2x2 sites, a 14-tick rotation. The other original map, redrawn inside the bands (see "Side-balance fixes") |
 
 The "without" rotations for `delta` and `fulcrum` were measured on a copy of the map with those doors walled.
 
@@ -292,52 +294,49 @@ from the site centre to the nearest standable tile more than 12 tiles away (the 
 
 ### League with the reference bots
 
-Measured 2026-11-25 on ruleset `0304dfc448350cca` (plant 12, defuse 21, kit defuse 16, fuse 80, buy phase 6):
+Measured 2026-11-28 on ruleset `03b745e5b1c47d09` (the 9-tile pistol), fuel metered:
 
 ```
 ibc-bench balance --bots rusher,holder,utility,sapper,retaker,lurker,saver,forcer --maps maps --seeds 3
 ```
 
-2688 games (2525 distinct), 29616 rounds. Every pair of bots plays every map on both
+2688 games (2516 distinct), 29388 rounds. Every pair of bots plays every map on both
 slots. `n` is the number of games behind the interval. The bots are described in `bots/README.md`.
 
 | Map | Attackers win rounds | n |
 |---|---|---:|
-| `agora` | 47.8% [43.6, 52.0] | 192 |
-| `bazaar` | 61.3% [55.7, 66.9] | 192 |
-| `crossfire` | 68.8% [66.8, 70.8]* | 1280* |
-| `culvert` | 51.0% [46.0, 56.1] | 192 |
-| `delta` | 51.9% [47.8, 56.1] | 192 |
-| `fulcrum` | 48.5% [43.5, 53.5] | 192 |
-| `longwatch` | 51.5% [47.8, 55.1]* | 1280* |
-| `postern` | 53.7% [48.0, 59.4] | 192 |
-| `quarry` | 48.8% [44.1, 53.5] | 192 |
-| `spillway` | 61.9% [57.6, 66.2] | 192 |
-| `steppe` | 51.3% [47.6, 55.0] | 192 |
-| `trident` | 60.0% [55.0, 65.0] | 192 |
-| `tunnels` | 48.1% [44.1, 52.2]* | 1280* |
-| `warrens` | 47.1% [42.4, 51.7] | 192 |
+| `agora` | 57.5% [53.7, 61.2] | 192 |
+| `bazaar` | 63.1% [57.7, 68.6] | 192 |
+| `crossfire` | 52.4% [50.9, 53.9]* | 1280* |
+| `culvert` | 56.8% [50.9, 62.8] | 192 |
+| `delta` | 62.7% [57.5, 68.0] | 192 |
+| `fulcrum` | 66.5% [61.5, 71.5] | 192 |
+| `longwatch` | 64.7% [60.9, 68.5] | 192 |
+| `postern` | 51.0% [45.6, 56.3] | 192 |
+| `quarry` | 60.5% [55.7, 65.3] | 192 |
+| `spillway` | 55.6% [51.5, 59.8] | 192 |
+| `steppe` | 51.7% [47.2, 56.1] | 192 |
+| `trident` | 69.2% [64.8, 73.6] | 192 |
+| `tunnels` | 54.3% [49.9, 58.6]* | 1280* |
+| `warrens` | 44.4% [39.6, 49.2] | 192 |
 
-\* `longwatch` and `tunnels`: measured after those maps changed, on ruleset `5795cbc069627a93`, 20 seeds, native,
-interval clustered by seed (see "Side-balance fixes"). Before the changes this run gave `longwatch` 57.0%
-[52.5, 61.5] and `tunnels` 72.9% [68.6, 77.2]. `crossfire`: measured after its site fill, on ruleset
-`0304dfc448350cca`, 20 seeds, native (see "Site fill"); the printed interval is over the 1067 distinct games.
+\* `crossfire` and `tunnels`: 20 seeds, native, interval clustered by seed (see "Side-balance fixes"). The
+3-seed run above reads `crossfire` 54.3% [49.8, 58.7] and `tunnels` 64.8% [61.3, 68.4]; on `tunnels` the first
+three seeds are the attackers' best (10 seeds, metered: 54.7% [47.4, 62.0] clustered by seed).
 
-Over the whole pool attackers win 56.1% [54.8, 57.4] of rounds (before the `longwatch` and `tunnels` changes).
+Over the whole pool attackers win 59.0% [57.7, 60.3] of rounds. That edge is in the rules and the bots, not in
+one map: it was 57.5% [56.2, 58.8] before the pistol's range went from 15 tiles to 9 (`docs/rules/combat.md`).
 
 Read these with the bots in mind: they were written before the timings changed and have not been retuned.
 
-- `crossfire` stays attacker-sided (69%). It and `tunnels` are the two original maps, where defenders spawn next
-  to the sites, and they are the only two exempt from the bands. `tunnels` was at 73% until it was changed.
-- The four new maps sit between 48% and 61%. `bazaar` is the high one; its interval reaches 67%, so it is the
-  one to watch.
-- The older figures in this file's history (rusher against holder, 10 seeds) were for a ruleset that no longer
-  exists and a two-bot pool; they are not comparable and were removed.
+- `crossfire` and `tunnels` are the two original maps, where defenders spawned next to the sites. Both have
+  been redrawn inside the bands, and no map is exempt from them any more.
+- `trident`, `fulcrum`, `longwatch` and `bazaar` are the high ones now (63 to 69%); `warrens` is the low one.
+- Figures from earlier rulesets (this file's history has them) are not comparable with these: the weapons and
+  the pistol's range changed in between.
 - Since 2026-11-27 the bots walk to the plant point (`SiteInfo.plant_x`, `plant_y`) instead of the box centre.
-  On every map but `tunnels` the two are the same point and every game is identical. On `tunnels` before its
-  side-balance fix (2x2 sites, so the plant point is half a tile up and left of the box centre), on ruleset
-  `5795cbc069627a93`, attackers won 72.4% [68.1, 76.8] of rounds before and 71.3% [66.8, 75.7] after, 192 games
-  each: no change beyond the noise. The figures above without a * are the 2026-11-25 measurement.
+  On every map but `tunnels` (2x2 sites, so the plant point is half a tile up and left of the box centre) the
+  two are the same point.
 
 ### Site fill
 
@@ -347,12 +346,13 @@ in the pool already had a solid rectangle of site tiles filling its box. Boundin
 from the site tiles alone (engine and viewer). Timings are unchanged; plant point and box centre stay on the
 middle tile. Measured before and after on ruleset `0304dfc448350cca`, the eight reference bots against each
 other on both slots, 20 seeds, native: every reported metric was identical, attackers 68.8% [66.8, 70.8] of
-rounds on both (1280 games, 1067 distinct). No balance movement.
+rounds on both (1280 games, 1067 distinct). No balance movement. The sites have since moved (see
+"Side-balance fixes"); they are still filled 3x3 squares.
 
 ### Side-balance fixes
 
-Maps changed because the league put them on the attackers' side. Each was measured before and after on ruleset
-`5795cbc069627a93`, the eight reference bots against each other on both slots, mirrors included (64 pairings):
+Maps changed because the league put them on one side. `tunnels` (first pass) and `longwatch` were measured
+before and after on ruleset `5795cbc069627a93`, the two redraws at the end on `03b745e5b1c47d09`, each with the eight reference bots against each other on both slots, mirrors included (64 pairings):
 
 ```
 ibc-bench balance --bots rusher,holder,utility,sapper,retaker,lurker,saver,forcer --maps maps/<map>.ibcmap --seeds 20 --backend native
@@ -366,7 +366,9 @@ interval) and 48.1% [44.1, 52.2] at 20. The paired difference is the mean over s
 before. Squad only: sapper, retaker, lurker, saver and forcer against each other. Retake success: share of
 planted rounds the defenders won. Held: share of all rounds the defenders won without a plant.
 
-#### `tunnels`
+#### `tunnels`, first pass
+
+Superseded by the redraw below; the two walls and the two outer windows are still on the map.
 
 Each site is reached through one 1-tile choke, (17,3) or (17,9), off one hall (x 14 to 17, rows 3 to 9) beside
 the defender spawn pocket (x 19 to 22, rows 4 to 8). Two things gave the attackers the map:
@@ -420,3 +422,90 @@ The plant rate did not move; what changed is the retake, as intended. Fights got
 tiles fell from 24% to 8% of all kills and the mean kill distance from 7.8 to 6.5 tiles, so much of the map's
 long-range fighting went down this line rather than the outer lanes. holder and rusher lost 15 to 16 points
 attacking; defending, every bot but rusher and utility gained 6 to 11 points.
+
+#### `crossfire` and `tunnels`, redrawn
+
+The two original maps had the sites in the corners beside the defender spawn and were exempt from the bands
+(six flags each). Both were redrawn on 2026-11-28 so that they pass every band, and the pool test now holds
+them to the bands like the others. Measured on ruleset `03b745e5b1c47d09` (the 9-tile pistol), same commands
+and bots as above; "before" is the old map on the same ruleset.
+
+**`crossfire`.** On paper the old layout favoured the defenders (they reached a site 31 to 35 ticks before the
+attackers); with the reference bots the attackers won 62%, and hardly a round was about the sites: one round
+in five saw a plant. The replays show why. The fastest way to site 1 was the upper lane, 18 tiles of straight
+corridor along rows 4 and 5. The defenders pushed out of their corner into it and met the attackers coming
+down it in a column; on the previous ruleset attackers got the first kill in 65% of rounds and 41% of all
+kills fell in that one lane (128 games, 2 seeds).
+
+- **Sites** moved from the east corners to (21..23, 1..3) and (21..23, 13..15), one tile behind the wall at
+  x 19, and the **defender spawn** from (28..30, 5..6) to (28..30, 7..9), between and behind them. Defenders
+  run 13 and 14 ticks to a site instead of 5 and 12, attackers 29 and 32 instead of 40 and 43.
+- **The outer lanes are broken twice.** The `###` blocks at (13..15, 4) and (13..15, 12) and the low cover at
+  (13, 6) are replaced by 2x2 islands at (14..15, 5..6) and (14..15, 10..11), with a pillar at (11, 5) and
+  (11, 11) before them. No straight corridor leads from the attackers' side to a site door, and the 26 to 30
+  tile diagonals that crossed the map through the doors are closed.
+- **The middle door** in the x 19 wall moved from row 9 to row 8, the low cover at (25, 8) became a wall and
+  (9, 4) was walled: these close the remaining lines over 24 tiles.
+- **Attacker spawn** moved one tile in from the corner, (1..3, 1..2) to (2..4, 2..3), which brings site 2's
+  advantage from 20 ticks to 18.
+
+Size, the three lanes, the three doors of the x 19 wall (widths 2, 1, 2), the 18-tick rotation and the
+north-west attacker corner are as before.
+
+| `crossfire` | Before | After | Paired difference |
+|---|---|---|---|
+| Attackers win rounds, native, 20 seeds | 61.9% [60.1, 63.8] | 52.4% [50.9, 53.9] | -9.5 [-11.6, -7.5], lower on 20 of 20 seeds |
+| Attackers win rounds, wasm, 10 seeds | 62.5% [59.4, 65.5] | 52.7% [50.5, 54.9] | -9.8 [-12.4, -7.1], lower on 10 of 10 seeds |
+| Squad only, native | 74.0% [70.4, 77.6] | 63.1% [59.4, 66.7] | -10.9 [-15.9, -5.9] |
+| Plant rate, native | 19.9% [18.3, 21.5] | 47.0% [45.3, 48.7] | +27.1 [+25.2, +28.9] |
+| Retake success, native | 16.9% [14.2, 19.5] | 31.3% [29.1, 33.4] | +14.4 [+11.2, +17.6] |
+| Held, native | 34.8% [33.0, 36.5] | 32.8% [31.2, 34.5] | -1.9 [-3.9, +0.1] |
+| Ends by elimination / defuse, native | 90.8% / 3.3% | 80.6% / 14.8% | defuse +11.5 [+10.0, +12.9] |
+| Ends by detonation / timeout, native | 2.5% / 3.4% | 2.8% / 1.8% | |
+
+The mean kill distance fell from 10.9 to 7.1 tiles and tie-broken matches from 7.7% to 3.0%. The squad bots
+alone still favour the attackers (63%).
+
+**`tunnels`.** After its first pass (above) the weapons ruleset left it on the defenders' side: attackers
+41%, and 45% of rounds were held without a plant. Each site had one way in, a one-tile hole, with the
+defenders spawning 4 tiles from both.
+
+- **Sites** moved from the east corners to (17..18, 1..2) and (17..18, 10..11), 4 tiles west. Attackers run
+  25 and 27 ticks instead of 29 and 32, defenders 10 and 9 instead of 6 and 6.
+- **A third way in.** The middle window (18, 6) is floor now, so the middle lane leads into the spawn pocket
+  and round to either site; the windows at (18, 5) and (18, 7) stay. The cut is 3 one-tile routes instead
+  of 2.
+- **The pocket is opener.** Its wall stubs lost a tile each, (19, 4) and (19, 8), and a piece of low cover at
+  (20, 6) stands in the new doorway's line.
+- **Defender spawn** is a column, (22, 5..7), instead of the first three tiles of a 2x2 block, so neither site
+  is the nearer one by accident of tile order.
+
+| `tunnels` | Before | After | Paired difference |
+|---|---|---|---|
+| Attackers win rounds, native, 20 seeds | 41.4% [36.5, 46.2] | 54.3% [49.9, 58.6] | +12.9 [+9.8, +15.9], higher on 20 of 20 seeds |
+| Attackers win rounds, wasm, 10 seeds | 43.3% [34.8, 51.8] | 54.7% [47.4, 62.0] | +11.5 [+7.6, +15.3], higher on 10 of 10 seeds |
+| Squad only, native | 45.3% [37.0, 53.6] | 50.6% [42.0, 59.2] | +5.3 [-0.8, +11.4] |
+| Plant rate, native | 30.5% [26.2, 34.9] | 48.4% [46.1, 50.8] | +17.9 [+14.4, +21.4] |
+| Retake success, native | 45.8% [38.8, 52.7] | 35.0% [30.6, 39.4] | -10.8 [-16.1, -5.4] |
+| Held, native | 45.4% [40.5, 50.3] | 28.9% [26.0, 31.8] | -16.5 [-20.1, -12.9] |
+| Ends by elimination / defuse, native | 80.9% / 13.2% | 82.9% / 16.9% | |
+| Ends by detonation / timeout, native | 1.3% / 4.6% | 0.2% / 0.0% | timeout -4.6 [-5.4, -3.7] |
+
+How far to trust these. A map mirrored top to bottom is the same map to a player, but the bots break ties
+differently on it and a team uses the first `team_size` spawn tiles in row order, so a map and its mirror
+read a few points apart: the new `crossfire` 52.4% and 55.5%, the new `tunnels` 52.5% and 54.4% (40 seeds),
+the old `tunnels` 40.5% and 46.7%. Read every figure here as good to about three points, and `tunnels` only
+at 20 seeds or more: its first three seeds alone read 65%.
+
+Single tiles moved the result by more than that while the maps were being drawn. Worth knowing before the
+next edit (native, 20 seeds, mean of the map and its mirror):
+
+- `crossfire` with the sites and spawn moved but the lanes left straight: attackers 75%. The islands and
+  pillars are what balance the map, not the timings.
+- `crossfire` with a one-tile door at (19, 5) instead of the two-tile door (19, 4..5), on the previous
+  ruleset: 75% against 51% without. Do not narrow the outer doors.
+- `crossfire` with the sites one column west, against the x 19 wall, on the previous ruleset: 62 to 65% and
+  a plant rate over 50%. A site needs the tile of floor between it and the door wall.
+- `crossfire` without the two lane pillars: 52% on the previous ruleset, 58% with the 9-tile pistol.
+- `tunnels` without the low cover at (20, 6): 54% (40 seeds). With the pocket's wall stubs left at two
+  tiles: 47%.

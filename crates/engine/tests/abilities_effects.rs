@@ -91,17 +91,18 @@ fn until_done(a: &AbilityRules) -> usize {
 fn smoke_blocks_sight_both_ways_but_not_bullets() {
     let mut m = setup("shroud");
     place(&mut m, 0, c(2, 3), EAST);
-    place(&mut m, 2, c(12, 3), WEST);
+    // Eight tiles apart: inside the sidearm's reach.
+    place(&mut m, 2, c(10, 3), WEST);
     m.world.units[0].abil.charges[1] = 1;
     m.step();
     assert!(sees(&m, 0, 2) && sees(&m, 2, 0));
 
-    assert_eq!(use_at(&mut m, 0, 1, c(7, 3)), OK);
-    steps(&mut m, until_landed(&ability("smoke"), 5 * TILE));
+    assert_eq!(use_at(&mut m, 0, 1, c(6, 3)), OK);
+    steps(&mut m, until_landed(&ability("smoke"), 4 * TILE));
     assert!(!sees(&m, 0, 2) && !sees(&m, 2, 0), "the cloud is between them");
     assert_eq!(m.count(2, T_EFFECTS), 1, "the enemy can see the cloud itself");
     let e: EffectInfo = row(&m, 2, T_EFFECTS, 0);
-    assert_eq!((e.kind, e.x, e.y, e.radius), (EFFECT_SMOKE, c(7, 3).0, c(7, 3).1, ability("smoke").radius));
+    assert_eq!((e.kind, e.x, e.y, e.radius), (EFFECT_SMOKE, c(6, 3).0, c(6, 3).1, ability("smoke").radius));
     assert_eq!(row::<UnitInfo>(&m, 0, T_SELF, 0).charges, [1, 0], "the free decoy is left, the smoke is spent");
 
     // Shooting through it works: bullets ignore smoke.

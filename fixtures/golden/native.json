@@ -1,7 +1,7 @@
 {
   "patch": {
     "engine": "0.3.0",
-    "ruleset_hash": "8738e66cbe90cb90",
+    "ruleset_hash": "03b745e5b1c47d09",
     "abi": 1
   },
   "cases": [
@@ -12,13 +12,13 @@
       "a": "rusher",
       "b": "holder",
       "finished": true,
-      "winner": 0,
+      "winner": 1,
       "score": [
-        9,
-        9
+        5,
+        7
       ],
-      "ticks": 1317,
-      "final_state_hash": "6489a7949b059ce2"
+      "ticks": 1337,
+      "final_state_hash": "ef63abfee4e4b342"
     },
     {
       "name": "crossfire-holder-rusher-s2",
@@ -29,11 +29,11 @@
       "finished": true,
       "winner": 1,
       "score": [
-        9,
-        9
+        4,
+        7
       ],
-      "ticks": 1314,
-      "final_state_hash": "242472986a368ad1"
+      "ticks": 1303,
+      "final_state_hash": "24fbd69d723139a1"
     },
     {
       "name": "tunnels-rusher-holder-s1",
@@ -45,10 +45,10 @@
       "winner": 0,
       "score": [
         7,
-        0
+        1
       ],
-      "ticks": 450,
-      "final_state_hash": "8719bd6bbccba0ea"
+      "ticks": 749,
+      "final_state_hash": "da963b98dcd9c235"
     },
     {
       "name": "tunnels-holder-rusher-s2",
@@ -59,11 +59,11 @@
       "finished": true,
       "winner": 1,
       "score": [
-        3,
+        2,
         7
       ],
-      "ticks": 540,
-      "final_state_hash": "0db3074971e03479"
+      "ticks": 652,
+      "final_state_hash": "7dc4c26562e6acd0"
     },
     {
       "name": "crossfire-rusher-rusher-s3",
@@ -77,8 +77,8 @@
         9,
         9
       ],
-      "ticks": 957,
-      "final_state_hash": "739b14b3f7ed77a9"
+      "ticks": 1059,
+      "final_state_hash": "161d10bd26ac9060"
     },
     {
       "name": "tunnels-holder-idle-s4",
@@ -92,8 +92,8 @@
         7,
         0
       ],
-      "ticks": 551,
-      "final_state_hash": "3e5d57954c588ed2"
+      "ticks": 550,
+      "final_state_hash": "c0f82f8877d40c94"
     }
   ]
 }
