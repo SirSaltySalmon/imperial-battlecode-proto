@@ -31,6 +31,11 @@ After your first run, use faster version below
 ```
 bash tools/webstack.sh --no-build   
 ```
+The same platform with every reference bot as a team, playing ranked games on its own so you can watch the ladder
+fill in:
+```
+bash tools/webstack_full.sh [--no-build]
+```
 
 ## How it fits together
 
