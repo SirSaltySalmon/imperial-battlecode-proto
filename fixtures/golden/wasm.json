@@ -1,7 +1,7 @@
 {
   "patch": {
     "engine": "0.3.0",
-    "ruleset_hash": "8738e66cbe90cb90",
+    "ruleset_hash": "03b745e5b1c47d09",
     "wasmtime": "51.0.0",
     "abi": 1
   },
@@ -18,14 +18,14 @@
       "a": "rusher",
       "b": "holder",
       "finished": true,
-      "winner": 0,
+      "winner": 1,
       "score": [
-        9,
-        9
+        5,
+        7
       ],
-      "ticks": 1317,
-      "final_state_hash": "6489a7949b059ce2",
-      "replay_sha256": "2cc717c97424e6b1d180e49a5d87cf77237d5389c3de26f5c24487edc7763b4e"
+      "ticks": 1337,
+      "final_state_hash": "ef63abfee4e4b342",
+      "replay_sha256": "99f72885a2fd50e8b35f11b5085ac824565cf37cdc269bdbbe930682ae7f45cb"
     },
     {
       "name": "tunnels-holder-rusher-s2",
@@ -36,12 +36,12 @@
       "finished": true,
       "winner": 1,
       "score": [
-        3,
+        2,
         7
       ],
-      "ticks": 540,
-      "final_state_hash": "0db3074971e03479",
-      "replay_sha256": "eb536a2662043b36016975aa1132b5e99794d43fe958f0aec54709f267fdf0b4"
+      "ticks": 652,
+      "final_state_hash": "7dc4c26562e6acd0",
+      "replay_sha256": "297eefd4a5096485b23c17466bebc0af02020d2a6c75c7d7d16bffc926771a0b"
     },
     {
       "name": "crossfire-idle-rusher-s5",
@@ -55,9 +55,9 @@
         0,
         7
       ],
-      "ticks": 450,
-      "final_state_hash": "1a07ae8b4f774543",
-      "replay_sha256": "2bed201da119c9c5df4f1ca854e8011143685df2c7592a4397cdb6c0c362af73"
+      "ticks": 583,
+      "final_state_hash": "3e6e4103797e0c0c",
+      "replay_sha256": "d92ff27747a89aca8ce540d9471cea7ce8e92b650d3ccc608501a35d248eab01"
     }
   ]
 }
