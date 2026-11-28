@@ -91,18 +91,7 @@ export class Engine {
    * export. Only fields of the right type are kept.
    */
   rules(): Partial<ViewRules> | null {
-    const raw = this.rawRules();
-    if (typeof raw !== "object" || raw === null) return null;
-    const fields = raw as Record<string, unknown>;
-    const out: Partial<ViewRules> = {};
-    for (const key of RULE_NUMBERS) {
-      if (typeof fields[key] === "number") out[key] = fields[key];
-    }
-    const names = fields.weapons;
-    if (Array.isArray(names) && names.every((n) => typeof n === "string")) out.weapons = names as string[];
-    const ranges = fields.weapon_ranges;
-    if (Array.isArray(ranges) && ranges.every((n) => typeof n === "number")) out.weapon_ranges = ranges as number[];
-    return out;
+    return viewRules(this.rawRules());
   }
 
   /** Records JSON of the replay loaded last (`ibc_replay::records_json`), or `null` if the build has none. */
@@ -128,6 +117,27 @@ export class Engine {
     const text = (i: number) => this.str(this.x.ibc_frame_ptr(i), this.x.ibc_frame_len(i));
     return { header, frames: { count, text } };
   }
+}
+
+/**
+ * What the viewer draws with, out of a rules export; `null` when there is none. A number is read from the
+ * export's top level, else from its `core` table: which of the two carries a number has differed between
+ * engine builds (0.3.0 has the blast radius only in `core`).
+ */
+export function viewRules(raw: unknown): Partial<ViewRules> | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const fields = raw as Record<string, unknown>;
+  const core = typeof fields.core === "object" && fields.core !== null ? (fields.core as Record<string, unknown>) : {};
+  const out: Partial<ViewRules> = {};
+  for (const key of RULE_NUMBERS) {
+    const value = typeof fields[key] === "number" ? fields[key] : core[key];
+    if (typeof value === "number") out[key] = value;
+  }
+  const names = fields.weapons;
+  if (Array.isArray(names) && names.every((n) => typeof n === "string")) out.weapons = names as string[];
+  const ranges = fields.weapon_ranges;
+  if (Array.isArray(ranges) && ranges.every((n) => typeof n === "number")) out.weapon_ranges = ranges as number[];
+  return out;
 }
 
 /** Engine versions become file names, so only plain version characters are let through. */
