@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "bash tools/vercel_build.sh",
+  "outputDirectory": "out/vercel",
+  "rewrites": [
+    {
+      "source": "/v1/:path*",
+      "destination": "https://bobby-anthropology-tribe-projectors.trycloudflare.com/v1/:path*"
+    },
+    { "source": "/((?!v1/|viewer/)[^.]*)", "destination": "/index.html" }
+  ]
+}

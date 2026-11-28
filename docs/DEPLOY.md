@@ -63,6 +63,16 @@ systemctl enable --now ibc-coordinator
 Workers on the same box register with the trusted token (`deploy/README.md`); rented machines boot from
 `deploy/cloud-init.yaml` with the untrusted one.
 
+### The sites on Vercel, the coordinator elsewhere
+
+Vercel serves files and short-lived functions, so it cannot run the coordinator or a worker. It can serve the
+two sites in front of a coordinator that runs somewhere else: `vercel.json` builds them with
+`tools/vercel_build.sh` (web app at `/`, viewer at `/viewer/`) and rewrites `/v1/...` to the coordinator, so
+the browser still sees one origin and the session cookie works. Set the first rewrite's `destination` to the
+coordinator's public address before deploying; a Cloudflare quick tunnel
+(`cloudflared tunnel --url http://127.0.0.1:<port>`) gets a new hostname at every start. Start the coordinator
+with `IBC_TRUST_PROXY=true` behind a tunnel or proxy, or every visitor shares one rate limit bucket.
+
 ### Configuration
 
 Every flag has an `IBC_*` variable (`ibc-coordinator --help`); one set to the empty string counts as unset.
