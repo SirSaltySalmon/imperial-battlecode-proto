@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseRecords, upTo } from "../src/bot-records";
-import { Engine, engineFile, FrameStore, type FrameSource } from "../src/engine";
+import { Engine, engineFile, FrameStore, viewRules, type FrameSource } from "../src/engine";
 import { parseContainer, parseHeaderJson, readHeader } from "../src/ibcr";
 import { parseMap, segmentWall, tileAt } from "../src/map";
 import { buildTimeline, recentEvents, roundIndexAt } from "../src/timeline";
@@ -166,6 +166,19 @@ describe("map", () => {
   });
 });
 
+describe("rules export", () => {
+  it("reads a number from the top level, else from the core table", () => {
+    // Engine 0.2.0 repeats the blast radius at the top level; 0.3.0 has it only in `core`.
+    expect(viewRules({ blast_radius: 12288, core: { blast_radius: 1 } })?.blast_radius).toBe(12288);
+    const fromCore = viewRules({ fuse_ticks: 80, core: { blast_radius: 12288 } });
+    expect(fromCore).toEqual({ fuse_ticks: 80, blast_radius: 12288 });
+    // Engine 0.1.0 has neither: no radius, so no ring is drawn.
+    expect(viewRules({ fuse_ticks: 80 })?.blast_radius).toBeUndefined();
+    expect(viewRules({ core: { blast_radius: "wide" } })?.blast_radius).toBeUndefined();
+    expect(viewRules(null)).toBeNull();
+  });
+});
+
 const wasm =
   process.env.IBC_ENGINE_WASM ??
   join(
@@ -207,6 +220,7 @@ describe.skipIf(!existsSync(wasm) || !existsSync(sample))("engine module with fi
     expect(weaponName(rules, rules.weapons.indexOf("lmg"))).toBe("lmg");
     expect(weaponName(rules, -1)).toBe("unarmed");
     expect(rules.fuse_ticks).toBeGreaterThan(0);
+    expect(rules.blast_radius).toBeGreaterThan(0);
     // A build without the export leaves the fallback table in place.
     expect(rulesFor(null).weapons.length).toBeGreaterThan(0);
   });
