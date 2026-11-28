@@ -190,9 +190,9 @@ Values, straight from `rules/weapons.toml`:
 | `magazine` | 12 | 8 | 15 | 5 | 5 | 20 | 5 |
 | `reload_ticks` | 3 | 4 | 3 | 5 | 5 | 7 | 5 |
 | `bullet_speed` | 8192 | 14336 | 9216 | 8192 | 20480 | 12288 | 20480 |
-| `range` | 15360 | 30720 | 16384 | 9216 | 30720 | 28672 | 24576 |
-| `falloff_start` | 12288 | 16384 | 6144 | 3072 | 24576 | 14336 | 24576 |
-| `falloff_min_pct` | 85 | 70 | 40 | 25 | 86 | 60 | 100 |
+| `range` | 9216 | 30720 | 16384 | 9216 | 30720 | 28672 | 24576 |
+| `falloff_start` | 9216 | 16384 | 6144 | 3072 | 24576 | 14336 | 24576 |
+| `falloff_min_pct` | 100 | 70 | 40 | 25 | 86 | 60 | 100 |
 | `move_pct` | 100 | 90 | 100 | 95 | 80 | 70 | 80 |
 | `kill_reward` | 300 | 200 | 400 | 500 | 100 | 150 | 400 |
 | `unsteady_gain` | 4 | 8 | 2 | 6 | 12 | 12 | 12 |
@@ -208,7 +208,7 @@ per tick with the standard kit; magazine time is holding the trigger braced from
 <!-- generated:derived -->
 | weapon | startup (steady / walked / ran) | ticks per braced shot | damage per pull (close / at range) | full fan width | top speed | range (tiles) | bullet (tiles/tick) | ticks to empty + reload |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 1 / 1 / 2 | 2 | 26 / 22 | 0 | 700 | 15.0 | 8.0 | 24 + 3 |
+| pistol | 1 / 1 / 2 | 2 | 26 / 26 | 0 | 700 | 9.0 | 8.0 | 24 + 3 |
 | rifle | 1 / 2 / 4 | 2 | 66 / 45 | 500 | 630 | 30.0 | 14.0 | 16 + 4 |
 | smg | 1 / 1 / 1 | 1 | 24 / 8 | 200 | 700 | 16.0 | 9.0 | 16 + 3 |
 | shotgun | 1 / 2 / 3 | 4 | 105 / 21 | 1560 | 665 | 9.0 | 8.0 | 18 + 5 |
@@ -220,9 +220,9 @@ per tick with the standard kit; magazine time is holding the trigger braced from
 Roles:
 
 - **pistol**: the free sidearm, and a real gun. Exact single shots and a short startup even after running.
-  It reaches 15 tiles and loses damage only from 12: four hits kill an unarmoured unit, five a light-armoured
-  one and six a heavy one out to about 12.5 tiles, one more hit each at the edge of its reach. The bought
-  guns earn their price by killing faster where they are meant to fight, not by out-ranging it.
+  It reaches 9 tiles, at full damage all the way: four hits kill an unarmoured unit, five a light-armoured
+  one and six a heavy one, and past 9 tiles its bullets are gone. The bought guns earn their price by killing
+  faster where they are meant to fight and, every one but the shotgun, by out-ranging it.
 - **smg**: cheap run-and-gun with the fastest fire rate, a pull every tick, and small hits. Running barely
   unsteadies it, so it starts as fast off a run as standing, and it carries at full speed; short reach, its
   two-pellet fan opens fast under sustained fire, and armour soaks many of its small hits.
@@ -257,7 +257,7 @@ Target with 100 health and no armour:
 <!-- generated:ttk -->
 | weapon | 2 tiles standing | 2 tiles after running | 5 tiles standing | 5 tiles after running | 10 tiles standing | 10 tiles after running | 15 tiles standing | 15 tiles after running | 20 tiles standing | 20 tiles after running |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 8 | 9 | 8 | 9 | 9 | 10 | 11 | 12 | no kill | no kill |
+| pistol | 8 | 9 | 8 | 9 | no kill | no kill | no kill | no kill | no kill | no kill |
 | rifle | 4 | 7 | 6 | 9 | 6 | 9 | 11 | 14 | 11 | 14 |
 | smg | 6 | 6 | 6 | 6 | 14 | 14 | 28 | 28 | no kill | no kill |
 | shotgun | 2 | 4 | 6 | 8 | no kill | no kill | no kill | no kill | no kill | no kill |
@@ -271,7 +271,7 @@ Target with 100 health and the lightest armour in the shop:
 <!-- generated:ttk-light -->
 | weapon | 2 tiles standing | 2 tiles after running | 5 tiles standing | 5 tiles after running | 10 tiles standing | 10 tiles after running | 15 tiles standing | 15 tiles after running | 20 tiles standing | 20 tiles after running |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 10 | 11 | 10 | 11 | 11 | 12 | 13 | 14 | no kill | no kill |
+| pistol | 10 | 11 | 10 | 11 | no kill | no kill | no kill | no kill | no kill | no kill |
 | rifle | 4 | 7 | 8 | 11 | 8 | 11 | 13 | 16 | 15 | 18 |
 | smg | 7 | 7 | 7 | 7 | 17 | 17 | 37 | 37 | no kill | no kill |
 | shotgun | 6 | 8 | 10 | 12 | no kill | no kill | no kill | no kill | no kill | no kill |
@@ -285,7 +285,7 @@ Target with 100 health and the heaviest armour in the shop:
 <!-- generated:ttk-armor -->
 | weapon | 2 tiles standing | 2 tiles after running | 5 tiles standing | 5 tiles after running | 10 tiles standing | 10 tiles after running | 15 tiles standing | 15 tiles after running | 20 tiles standing | 20 tiles after running |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| pistol | 12 | 13 | 12 | 13 | 13 | 14 | 15 | 16 | no kill | no kill |
+| pistol | 12 | 13 | 12 | 13 | no kill | no kill | no kill | no kill | no kill | no kill |
 | rifle | 6 | 9 | 10 | 13 | 10 | 13 | 15 | 18 | 17 | 20 |
 | smg | 8 | 8 | 10 | 10 | 23 | 23 | 43 | 43 | no kill | no kill |
 | shotgun | 6 | 8 | 10 | 12 | no kill | no kill | no kill | no kill | no kill | no kill |
@@ -296,3 +296,22 @@ Target with 100 health and the heaviest armour in the shop:
 
 These are duels against a target that stands still. A target that strafes at range dodges any single shot
 aimed where it stood (the bullet takes time to arrive), so real fights take longer and reward leading.
+
+### The pistol's range, 15 tiles to 9 (2026-11-28)
+
+`range` 15360 to 9216, and no falloff (`falloff_start` = `range`, `falloff_min_pct` 100; it was 85% from 12
+tiles). Ruleset `8738e66cbe90cb90` before, `03b745e5b1c47d09` after; the same maps, the eight reference bots,
+`ibc-bench balance --maps maps --seeds 3`, fuel metered, 2688 games each (2516 distinct).
+
+| | Before | After |
+|---|---|---|
+| Pistol's share of kills | 21.2% | 19.8% |
+| Pistol kill index (1 is average) | 1.01 | 0.96 |
+| Kill index, rifle / smg / shotgun / marksman / lmg / hunter | 1.16 / 1.10 / 0.57 / 1.05 / 0.93 / 0.67 | 1.17 / 1.12 / 0.58 / 1.08 / 0.93 / 0.64 |
+| Mean kill distance (tiles) | 6.75 [6.68, 6.83] | 6.59 [6.51, 6.66] |
+| Attackers win rounds, pool | 57.5% [56.2, 58.8] | 58.6% [57.3, 59.9] |
+
+A small step: the pistol goes from just above an average weapon to just below. The pool-wide attacker share
+did not move beyond its interval; per map the largest shifts were `fulcrum` 59.9% to 66.5% and `bazaar` 69.2%
+to 63.1%, both with overlapping intervals (192 games a map). Native, 5 seeds, the pool read 56.6% [55.6, 57.6]
+before and 58.0% [57.0, 59.1] after.

@@ -20,8 +20,8 @@ fn row<T: Copy + Default>(m: &Match, unit: u32, table: u32, index: u32) -> T {
     from_bytes(&buf).unwrap()
 }
 
-/// Draft kit `1 + unit`, walk at the site, use both ability slots whenever the host allows, stop and shoot on
-/// sight (a pull on a moving tick is refused).
+/// Draft kit `1 + unit`, walk at the site, use both ability slots whenever the host allows, and on sight close
+/// to within the gun's reach, then stop and shoot (a pull on a moving tick is refused).
 fn controller(m: &mut Match, unit: u32) {
     let info: MatchInfo = row(m, unit, T_MATCH, 0);
     if info.phase == PHASE_DRAFT {
@@ -46,7 +46,13 @@ fn controller(m: &mut Match, unit: u32) {
         // Throw at the enemy first, or heal ourselves; the gun is the fallback.
         let used = |m: &mut Match, slot: i32, at: (i32, i32)| m.act(unit, A_ABILITY, slot, at.0, at.1) == OK;
         if !used(m, 0, (e.x, e.y)) && !used(m, 1, (e.x, e.y)) && !used(m, 0, (me.x, me.y)) {
-            m.act(unit, if me.ammo == 0 { A_RELOAD } else { A_FIRE }, aim, 0, 0);
+            // The sidearm does not reach across the yard: close in first.
+            let reach = m.world.rules.weapons[me.weapon as usize].range;
+            if fixed::dist((me.x, me.y), (e.x, e.y)) > reach - 1024 {
+                m.act(unit, A_MOVE, aim, 700, 0);
+            } else {
+                m.act(unit, if me.ammo == 0 { A_RELOAD } else { A_FIRE }, aim, 0, 0);
+            }
         }
     } else if info.tick % 3 == unit as i32 % 3 {
         // Nobody in sight: a few tiles ahead (dash, recon, decoy) or on ourselves (heal).

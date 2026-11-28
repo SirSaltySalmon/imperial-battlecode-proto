@@ -3,7 +3,8 @@
 Informal vision for the six weapons: what each is for, what it gives up, and what to measure before tuning it, so
 that balance changes move towards something. Written 2026-11-27 against `rules/weapons.toml`, the generated tables
 in `docs/rules/combat.md` and the eight-bot pool, then updated the same day with the decisions in section 4. The
-pistol is described at its decided 10-tile range; the TOML and TTK tables show 20 until that lands. Research is used
+pistol is described at the 10-tile range decided that day; since 2026-11-28 `rules/weapons.toml` has it at 9
+tiles with no falloff, so read "10" below as 9. Research is used
 for philosophy only: our numbers and names are our own.
 
 ## 1. Principles
