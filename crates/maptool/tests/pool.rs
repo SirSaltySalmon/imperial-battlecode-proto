@@ -1,5 +1,4 @@
-//! The committed map pool must stay lint-clean, and the maps designed against the bands must stay
-//! inside them. (`crossfire` and `tunnels` predate the bands and are only linted.)
+//! The committed map pool must stay lint-clean and inside every band.
 
 use ibc_maptool::analyze::analyze;
 use ibc_maptool::bands::Bands;
@@ -7,8 +6,6 @@ use ibc_maptool::lint::lint;
 use ibc_maptool::render::{ascii, svg, Overlay};
 use ibc_maptool::sight::los;
 use ibc_maptool::{report, tile_centre, Map, Ruleset};
-
-const PREDATE_BANDS: [&str; 2] = ["crossfire", "tunnels"];
 
 fn pool() -> Vec<(String, String)> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../maps");
@@ -48,9 +45,7 @@ fn designed_maps_are_inside_every_band() {
         let map = Map::parse(&text).unwrap();
         let a = analyze(&map, &rules, &bands);
         assert_eq!(a.sites.len(), map.sites.len());
-        if !PREDATE_BANDS.contains(&name.as_str()) {
-            assert!(a.flags.is_empty(), "{name}: {:?}", a.flags);
-        }
+        assert!(a.flags.is_empty(), "{name}: {:?}", a.flags);
         // Reports and pictures render for every map.
         let md = report::markdown(&a);
         assert!(md.starts_with(&format!("# {name} ")) && md.contains("## Flags"));
