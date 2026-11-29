@@ -144,7 +144,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     });
     std::thread::spawn(move || server::serve(listener, site));
 
-    let result = ibc_runner::run_driven(cfg, &mut session.driver());
+    let result = ibc_runner::run_driven::<Match>(cfg, &mut session.driver());
     let output = result.and_then(|out| finish(&session, &out, &args.out));
     if let Err(e) = &output {
         eprintln!("error: {e:#}");
@@ -171,7 +171,7 @@ fn bot_spec(b: &BotInput) -> Result<BotSpec> {
 }
 
 /// The match config and the session for a setup. Checks the starting unit against the map's team size.
-pub fn prepare(s: Setup) -> Result<(MatchConfig, Arc<Session>)> {
+pub fn prepare(s: Setup) -> Result<(MatchConfig<Match>, Arc<Session>)> {
     let rules = Ruleset::builtin();
     let map = Map::parse(&s.map_text).map_err(|e| anyhow!("map: {e}"))?;
     let start = Match::new(rules.clone(), map, s.seed);
@@ -221,7 +221,7 @@ pub fn prepare(s: Setup) -> Result<(MatchConfig, Arc<Session>)> {
     };
     let cfg = MatchConfig {
         rules,
-        map_text: s.map_text,
+        scenario: s.map_text,
         seed: s.seed,
         bots,
         log_limit: ibc_runner::DEFAULT_LOG_LIMIT,

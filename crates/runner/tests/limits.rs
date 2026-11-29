@@ -1,7 +1,7 @@
 //! Per-unit memory and table caps: the memory cap is the ruleset's `memory_bytes`, tables are capped by the
 //! runner. Checked with tiny hand-written WAT bots.
 
-use ibc_engine::Ruleset;
+use ibc_engine::{Match, Ruleset};
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput};
 
 const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
@@ -38,9 +38,9 @@ fn bot(name: &str, wat: &str) -> BotSpec {
 }
 
 fn run(rules: Ruleset, a: BotSpec, b: BotSpec, ticks: u32) -> MatchOutput {
-    run_match(MatchConfig {
+    run_match::<Match>(MatchConfig {
         rules,
-        map_text: MAP.into(),
+        scenario: MAP.into(),
         seed: 7,
         bots: [a, b],
         log_limit: 1 << 16,

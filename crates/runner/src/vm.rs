@@ -21,8 +21,7 @@
 //! subtracts that overshoot (the "debt") from the next budget, so total consumption never exceeds total
 //! budget by more than one such path, no matter how long the match is.
 
-use ibc_abi::Host as _;
-use ibc_engine::Match;
+use ibc_game::{Game, Guest, GuestMemory, HostCall};
 use std::future::Future;
 use std::pin::Pin;
 use std::ptr::NonNull;
@@ -38,10 +37,13 @@ pub(crate) const INITIAL_FUEL: u64 = u64::MAX / 2;
 const INSTANTIATE_FUEL: u64 = 1_000_000;
 /// Most elements of a unit's one table (the function table of indirect calls; toolchains emit a few dozen).
 const MAX_TABLE_ELEMENTS: usize = 1 << 16;
+/// Most parameters of a game's host call (`add_call`).
+const MAX_ARITY: usize = 8;
 
-pub(crate) type Game = Arc<Mutex<Match>>;
+/// The match, shared by the stores of all its units.
+pub(crate) type Shared<G> = Arc<Mutex<G>>;
 
-pub(crate) fn lock(game: &Game) -> MutexGuard<'_, Match> {
+pub(crate) fn lock<G>(game: &Shared<G>) -> MutexGuard<'_, G> {
     game.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -60,17 +62,17 @@ pub(crate) enum Exit {
 }
 
 /// Store data of one unit.
-pub struct UnitData {
+pub struct UnitData<G> {
     pub(crate) unit: u32,
-    game: Game,
+    game: Shared<G>,
     limits: StoreLimits,
     memory: Option<Memory>,
     log: Vec<u8>,
     log_limit: usize,
     log_truncated: bool,
-    /// Where `get` has the engine write a row before copying it to the guest, kept so that a `get` allocates
-    /// nothing. Empty between calls; its capacity is the longest row read so far.
-    row: Vec<u8>,
+    /// The game's host calls stage results here (`Guest::scratch`), so that a call allocates nothing.
+    /// Empty between calls; its capacity is the most any call has staged.
+    scratch: Vec<u8>,
     rng: u64,
     pause: Pause,
     pub(crate) exit: Option<Exit>,
@@ -83,7 +85,7 @@ pub struct UnitData {
     stack_limit: u32,
 }
 
-impl UnitData {
+impl<G: Game> UnitData<G> {
     pub(crate) fn tick(&self) -> u32 {
         lock(&self.game).tick()
     }
@@ -110,42 +112,36 @@ impl UnitData {
     }
 }
 
-fn range(len: usize, ptr: u32, n: u32) -> Option<std::ops::Range<usize>> {
-    let start = ptr as usize;
-    let end = start.checked_add(n as usize)?;
-    (end <= len).then_some(start..end)
+/// The unit's linear memory, beside its store data.
+fn guest<'a, G: Game>(caller: &'a mut C<'_, G>) -> (GuestMemory<'a>, &'a mut UnitData<G>) {
+    let memory = caller.data().memory;
+    match memory {
+        Some(mem) => {
+            let (bytes, data) = mem.data_and_store_mut(&mut *caller);
+            (GuestMemory::new(Some(bytes)), data)
+        }
+        None => (GuestMemory::new(None), caller.data_mut()),
+    }
 }
 
-pub(crate) fn read_bytes(caller: &Caller<'_, UnitData>, ptr: u32, out: &mut [u8]) -> bool {
-    let Some(mem) = caller.data().memory else { return false };
-    let data = mem.data(caller);
-    match range(data.len(), ptr, out.len() as u32) {
-        Some(r) => {
-            out.copy_from_slice(&data[r]);
+pub(crate) fn read_bytes<G: Game>(caller: &mut C<'_, G>, ptr: u32, out: &mut [u8]) -> bool {
+    match guest(caller).0.get(ptr, out.len() as u32) {
+        Some(src) => {
+            out.copy_from_slice(src);
             true
         }
         None => false,
     }
 }
 
-pub(crate) fn write_bytes(caller: &mut Caller<'_, UnitData>, ptr: u32, bytes: &[u8]) -> bool {
-    let Some(mem) = caller.data().memory else { return false };
-    let data = mem.data_mut(caller);
-    match range(data.len(), ptr, bytes.len() as u32) {
-        Some(r) => {
-            data[r].copy_from_slice(bytes);
-            true
-        }
-        None => false,
-    }
+pub(crate) fn write_bytes<G: Game>(caller: &mut C<'_, G>, ptr: u32, bytes: &[u8]) -> bool {
+    guest(caller).0.write(ptr, bytes)
 }
 
 /// Append guest bytes to the unit log (subject to the cap). False if the range is not in guest memory.
-pub(crate) fn log_guest(caller: &mut Caller<'_, UnitData>, ptr: u32, len: u32, newline: bool) -> bool {
-    let Some(mem) = caller.data().memory else { return false };
-    let (bytes, data) = mem.data_and_store_mut(&mut *caller);
-    let Some(r) = range(bytes.len(), ptr, len) else { return false };
-    let src = &bytes[r];
+pub(crate) fn log_guest<G: Game>(caller: &mut C<'_, G>, ptr: u32, len: u32, newline: bool) -> bool {
+    let (memory, data) = guest(caller);
+    let Some(src) = memory.get(ptr, len) else { return false };
     data.log_append(src);
     if newline && !src.ends_with(b"\n") {
         data.log_append(b"\n");
@@ -169,14 +165,14 @@ impl Future for YieldOnce {
 }
 
 /// Fuel left in this turn's budget.
-fn remaining(caller: &Caller<'_, UnitData>) -> wasmtime::Result<u64> {
+fn remaining<G>(caller: &C<'_, G>) -> wasmtime::Result<u64> {
     Ok(caller.get_fuel()?.saturating_sub(caller.data().floor))
 }
 
 /// Pay `cost` for a WASI call at once, as an instruction is paid: whatever this turn's budget cannot cover is
 /// owed by the next turns, and the bot stops at its next fuel check. For calls that touch only the unit's own
 /// memory and log, so nothing they do needs to wait for a turn that can pay for it.
-pub(crate) fn charge_now(caller: &mut Caller<'_, UnitData>, cost: u64) -> wasmtime::Result<()> {
+pub(crate) fn charge_now<G>(caller: &mut C<'_, G>, cost: u64) -> wasmtime::Result<()> {
     let fuel = caller.get_fuel()?;
     caller.set_fuel(fuel.saturating_sub(cost))?;
     // Before the first turn (a wasm start function) there is no slice to keep.
@@ -191,7 +187,7 @@ pub(crate) fn charge_now(caller: &mut Caller<'_, UnitData>, cost: u64) -> wasmti
 /// Pay `cost` for a host call out of this turn's budget, waiting for a later turn if it cannot be paid.
 /// A call that costs a whole turn's budget or more takes what is left and owes the rest, so no fee is too
 /// large for a budget: it delays the call by as many turns as it costs.
-async fn charge(caller: &mut Caller<'_, UnitData>, cost: u64) -> wasmtime::Result<()> {
+async fn charge<G>(caller: &mut C<'_, G>, cost: u64) -> wasmtime::Result<()> {
     loop {
         let fuel = caller.get_fuel()?;
         let left = fuel.saturating_sub(caller.data().floor);
@@ -217,148 +213,77 @@ async fn charge(caller: &mut Caller<'_, UnitData>, cost: u64) -> wasmtime::Resul
     }
 }
 
-type C<'a> = Caller<'a, UnitData>;
+type C<'a, G> = Caller<'a, UnitData<G>>;
 
-async fn h_end_turn(mut caller: C<'_>) -> wasmtime::Result<()> {
+async fn h_end_turn<G>(mut caller: C<'_, G>) -> wasmtime::Result<()> {
     caller.data_mut().pause = Pause::EndTurn;
     YieldOnce(false).await;
     Ok(())
 }
 
-async fn h_count(mut caller: C<'_>, table: u32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_COUNT).await?;
-    let d = caller.data();
-    Ok(lock(&d.game).count(d.unit, table))
-}
-
-async fn h_get(mut caller: C<'_>, table: u32, index: u32, out: u32, cap: u32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_GET).await?;
-    let mut row = std::mem::take(&mut caller.data_mut().row);
-    let r = copy_row(&mut caller, table, index, out, cap, &mut row);
-    row.clear();
-    caller.data_mut().row = row;
+/// One of the game's host calls: its fee is paid first (`charge`), then the game handles it with the unit's
+/// memory and scratch buffer at hand.
+async fn h_game<G: Game, const N: usize>(
+    mut caller: C<'_, G>,
+    call: &'static HostCall<G>,
+    args: [i32; N],
+) -> wasmtime::Result<i32> {
+    charge(&mut caller, call.fuel).await?;
+    let (memory, data) = guest(&mut caller);
+    let mut game = lock(&data.game);
+    let r = (call.handler)(&mut game, data.unit, &args, &mut Guest { memory, scratch: &mut data.scratch });
+    data.scratch.clear();
     Ok(r)
 }
 
-/// `get` once paid for: the engine writes the row into `row`, then as much of it as fits goes to `out`.
-fn copy_row(caller: &mut C<'_>, table: u32, index: u32, out: u32, cap: u32, row: &mut Vec<u8>) -> i32 {
-    let r = {
-        let d = caller.data();
-        lock(&d.game).get(d.unit, table, index, row)
+/// The type of one parameter of a game's host call.
+macro_rules! param {
+    ($p:ident) => {
+        i32
     };
-    if r < 0 {
-        return r;
+}
+
+/// Registers one of the game's host calls with its `arity` i32 parameters and an i32 result.
+fn add_call<G: Game>(l: &mut Linker<UnitData<G>>, call: &'static HostCall<G>) -> wasmtime::Result<()> {
+    macro_rules! wrap {
+        ($($p:ident)*) => {
+            l.func_wrap_async(G::IMPORT_MODULE, call.name, move |c: C<'_, G>, ($($p,)*): ($(param!($p),)*)| {
+                Box::new(h_game(c, call, [$($p),*]))
+            })
+        };
     }
-    // Records only grow at the end, so a bot built against a shorter record gets the prefix it knows.
-    // A map row has no such prefix: it must fit.
-    if row.len() > cap as usize && table == ibc_abi::T_MAP_ROW {
-        return -ibc_abi::ERR_BUFFER_TOO_SMALL;
-    }
-    let n = row.len().min(cap as usize);
-    if !write_bytes(caller, out, &row[..n]) {
-        return -ibc_abi::ERR_BAD_PTR;
-    }
-    n as i32
-}
-
-async fn h_act(mut caller: C<'_>, kind: u32, a: i32, b: i32, c: i32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_ACT).await?;
-    let d = caller.data();
-    Ok(lock(&d.game).act(d.unit, kind, a, b, c))
-}
-
-async fn h_los(mut caller: C<'_>, x0: i32, y0: i32, x1: i32, y1: i32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_LOS).await?;
-    Ok(lock(&caller.data().game).los(x0, y0, x1, y1))
-}
-
-async fn h_raycast(mut caller: C<'_>, x: i32, y: i32, angle: i32, max: i32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_RAYCAST).await?;
-    Ok(lock(&caller.data().game).raycast(x, y, angle, max))
-}
-
-async fn h_mem_read(mut caller: C<'_>, scope: u32, off: u32, ptr: u32, len: u32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_MEM).await?;
-    Ok(mem_to_guest(&mut caller, scope, off, ptr, len))
-}
-
-/// `mem_read`: the engine checks the request first and lends the bytes, which are copied straight into guest
-/// memory. Nothing the size of `len` is allocated, so a refused read costs what its fuel says.
-fn mem_to_guest(caller: &mut C<'_>, scope: u32, off: u32, ptr: u32, len: u32) -> i32 {
-    let memory = caller.data().memory;
-    let (guest, data) = match memory {
-        Some(mem) => {
-            let (guest, data) = mem.data_and_store_mut(&mut *caller);
-            (Some(guest), data)
+    match call.arity {
+        0 => wrap!(),
+        1 => wrap!(p0),
+        2 => wrap!(p0 p1),
+        3 => wrap!(p0 p1 p2),
+        4 => wrap!(p0 p1 p2 p3),
+        5 => wrap!(p0 p1 p2 p3 p4),
+        6 => wrap!(p0 p1 p2 p3 p4 p5),
+        7 => wrap!(p0 p1 p2 p3 p4 p5 p6),
+        MAX_ARITY => wrap!(p0 p1 p2 p3 p4 p5 p6 p7),
+        n => {
+            let e = format!("host call `{}` takes {n} parameters, more than the {MAX_ARITY} supported", call.name);
+            return Err(wasmtime::Error::msg(e));
         }
-        None => (None, caller.data_mut()),
-    };
-    let game = lock(&data.game);
-    let src = match game.mem_view(data.unit, scope, off, len as usize) {
-        Ok(src) => src,
-        Err(e) => return e,
-    };
-    match guest.and_then(|g| range(g.len(), ptr, len).map(|r| &mut g[r])) {
-        Some(dst) => {
-            dst.copy_from_slice(src);
-            ibc_abi::OK
-        }
-        None => ibc_abi::ERR_BAD_PTR,
+    }?;
+    Ok(())
+}
+
+/// The platform's imports (`end_turn`, `fuel_remaining`, `log`) and the game's host calls, in the game's
+/// import module.
+pub(crate) fn add_to_linker<G: Game>(l: &mut Linker<UnitData<G>>) -> wasmtime::Result<()> {
+    let m = G::IMPORT_MODULE;
+    l.func_wrap_async(m, ibc_game::END_TURN, |c: C<'_, G>, ()| Box::new(h_end_turn(c)))?;
+    l.func_wrap(m, ibc_game::FUEL_REMAINING, |c: C<'_, G>| -> wasmtime::Result<i64> { Ok(remaining(&c)? as i64) })?;
+    for call in G::host_calls() {
+        add_call(l, call)?;
     }
-}
-
-/// `mem_write` hands the engine the guest's bytes in place.
-async fn h_mem_write(mut caller: C<'_>, scope: u32, off: u32, ptr: u32, len: u32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_MEM).await?;
-    let Some(mem) = caller.data().memory else { return Ok(ibc_abi::ERR_BAD_PTR) };
-    let (guest, data) = mem.data_and_store_mut(&mut caller);
-    let Some(r) = range(guest.len(), ptr, len) else { return Ok(ibc_abi::ERR_BAD_PTR) };
-    Ok(lock(&data.game).mem_write(data.unit, scope, off, &guest[r]))
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn h_debug_draw(mut caller: C<'_>, kind: u32, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) -> wasmtime::Result<i32> {
-    charge(&mut caller, ibc_abi::FUEL_DEBUG).await?;
-    let d = caller.data();
-    Ok(lock(&d.game).debug_draw(d.unit, kind, x0, y0, x1, y1, color))
-}
-
-/// Every import of module `ibc` this host provides (ABI v0).
-pub const IBC_IMPORTS: &[&str] = &[
-    "end_turn",
-    "fuel_remaining",
-    "count",
-    "get",
-    "act",
-    "los",
-    "raycast",
-    "mem_read",
-    "mem_write",
-    "debug_draw",
-    "log",
-];
-
-pub(crate) fn add_to_linker(l: &mut Linker<UnitData>) -> wasmtime::Result<()> {
-    let m = ibc_abi::IMPORT_MODULE;
-    l.func_wrap_async(m, "end_turn", |c: C<'_>, ()| Box::new(h_end_turn(c)))?;
-    l.func_wrap(m, "fuel_remaining", |c: C<'_>| -> wasmtime::Result<i64> { Ok(remaining(&c)? as i64) })?;
-    l.func_wrap_async(m, "count", |c: C<'_>, (t,): (u32,)| Box::new(h_count(c, t)))?;
-    l.func_wrap_async(m, "get", |c: C<'_>, (t, i, o, cap): (u32, u32, u32, u32)| Box::new(h_get(c, t, i, o, cap)))?;
-    l.func_wrap_async(m, "act", |c: C<'_>, (k, a, b, cc): (u32, i32, i32, i32)| Box::new(h_act(c, k, a, b, cc)))?;
-    l.func_wrap_async(m, "los", |c: C<'_>, (a, b, x, y): (i32, i32, i32, i32)| Box::new(h_los(c, a, b, x, y)))?;
-    l.func_wrap_async(m, "raycast", |c: C<'_>, (x, y, a, mx): (i32, i32, i32, i32)| Box::new(h_raycast(c, x, y, a, mx)))?;
-    l.func_wrap_async(m, "mem_read", |c: C<'_>, (s, o, p, n): (u32, u32, u32, u32)| Box::new(h_mem_read(c, s, o, p, n)))?;
-    l.func_wrap_async(m, "mem_write", |c: C<'_>, (s, o, p, n): (u32, u32, u32, u32)| Box::new(h_mem_write(c, s, o, p, n)))?;
-    l.func_wrap_async(
-        m,
-        "debug_draw",
-        |c: C<'_>, (k, x0, y0, x1, y1, col): (u32, i32, i32, i32, i32, u32)| Box::new(h_debug_draw(c, k, x0, y0, x1, y1, col)),
-    )?;
-    l.func_wrap(m, "log", |mut c: C<'_>, ptr: u32, len: u32| -> i32 {
+    l.func_wrap(m, ibc_game::LOG, |mut c: C<'_, G>, ptr: u32, len: u32| -> i32 {
         if log_guest(&mut c, ptr, len, true) {
-            ibc_abi::OK
+            G::OK
         } else {
-            ibc_abi::ERR_BAD_PTR
+            G::ERR_BAD_PTR
         }
     })?;
     Ok(())
@@ -381,28 +306,28 @@ pub(crate) struct Turn {
 type StartCall = Pin<Box<dyn Future<Output = wasmtime::Result<()>>>>;
 
 /// A unit's instance with its `_start` call in flight.
-pub(crate) struct UnitVm {
+pub(crate) struct UnitVm<G: Game> {
     /// Heap-allocated store, owned by this struct (freed in `Drop`). A raw pointer because `call` holds a
     /// `&mut` to it for as long as the bot runs.
-    store: NonNull<Store<UnitData>>,
+    store: NonNull<Store<UnitData<G>>>,
     /// The suspended `_start` call. It holds a `&mut Store` derived from `store`; see `store_mut`.
     call: Option<StartCall>,
 }
 
-impl UnitVm {
+impl<G: Game> UnitVm<G> {
     /// `module` must have been instrumented by `stack::instrument` with `stack_limit`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         engine: &Engine,
-        linker: &Linker<UnitData>,
+        linker: &Linker<UnitData<G>>,
         module: &Module,
-        game: Game,
+        game: Shared<G>,
         unit: u32,
         seed: u64,
         log_limit: usize,
         memory_limit: usize,
         stack_limit: u32,
-    ) -> Result<UnitVm, String> {
+    ) -> Result<UnitVm<G>, String> {
         let limits = StoreLimitsBuilder::new()
             .memory_size(memory_limit)
             .memories(1)
@@ -418,7 +343,7 @@ impl UnitVm {
             log: Vec::new(),
             log_limit,
             log_truncated: false,
-            row: Vec::new(),
+            scratch: Vec::new(),
             rng: seed ^ (unit as u64 + 1).wrapping_mul(0xd6e8feb86659fd93),
             pause: Pause::None,
             exit: None,
@@ -482,7 +407,7 @@ impl UnitVm {
     ///   3. `fuel_async_yield_interval` splits the fuel at once into an active slice of at most the interval
     ///      and a reserve (`set_fuel(get_fuel())` in `runtime/store.rs`), so the next poll suspends at the
     ///      first fuel check at or past the new floor.
-    fn store_mut(&mut self) -> &mut Store<UnitData> {
+    fn store_mut(&mut self) -> &mut Store<UnitData<G>> {
         // SAFETY: see above.
         unsafe { &mut *self.store.as_ptr() }
     }
@@ -558,7 +483,7 @@ impl UnitVm {
     }
 }
 
-impl Drop for UnitVm {
+impl<G: Game> Drop for UnitVm<G> {
     fn drop(&mut self) {
         // The call borrows the store: drop it first (this unwinds the suspended fiber).
         self.call = None;
@@ -574,7 +499,7 @@ fn root(e: &wasmtime::Error) -> String {
 /// Why a bot trapped, in a player's words. The stack limiter traps with `unreachable` after raising the
 /// height past the limit, and a frame that passed the check never leaves it there, so that pair is the
 /// limiter's trap and nothing else.
-fn trap_reason(store: &mut Store<UnitData>, trap: Trap) -> String {
+fn trap_reason<G>(store: &mut Store<UnitData<G>>, trap: Trap) -> String {
     let (height, limit) = (store.data().stack_height, store.data().stack_limit);
     match height.map(|g| g.get(&mut *store)) {
         Some(Val::I32(h)) if trap == Trap::UnreachableCodeReached && h as u32 > limit => {

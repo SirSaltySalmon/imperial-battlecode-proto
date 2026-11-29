@@ -87,6 +87,23 @@ fn list<'a>(t: &'a Table, k: &str) -> Vec<&'a Table> {
     t.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_table()).collect()).unwrap_or_default()
 }
 
+/// The `[[language]]` rows of the core table (`language::parse`).
+fn languages(core: &Table) -> Result<Vec<LanguageRules>, String> {
+    let rows = match core.get("language") {
+        None => return Ok(Vec::new()),
+        Some(v) => v.as_array().ok_or("core: `language` must be an array of [[language]] tables")?,
+    };
+    language::parse(rows.iter().map(language_row)).map_err(|e| format!("core: {e}"))
+}
+
+/// One `[[language]]` row as written. A key that is missing or not an integer leaves its multiplier at x1.
+fn language_row(row: &toml::Value) -> Result<language::RawRow<'_>, String> {
+    let t = row.as_table().ok_or("every [[language]] must be a table")?;
+    let int = |key: &str| t.get(key).and_then(|v| v.as_integer());
+    let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(language::RawRow { name, fuel_milli: int("fuel_milli"), memory_milli: int("memory_milli") })
+}
+
 impl Ruleset {
     /// The ruleset compiled into this engine build.
     pub fn builtin() -> Ruleset {
@@ -248,7 +265,7 @@ impl Ruleset {
             round_end_ticks: gi(&c, "round_end_ticks", 2).max(1),
             memory_bytes: gi(&c, "memory_bytes", 8 << 20).max(0),
             stack_limit: gi(&c, "stack_limit", 65536).clamp(1, 1 << 30),
-            languages: language::parse(&c)?,
+            languages: languages(&c)?,
             weapons,
             weapon_names,
             abilities,
@@ -304,5 +321,36 @@ impl Ruleset {
         }
         self.flow.hash(&mut h);
         h.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(text: &str) -> Result<Vec<LanguageRules>, String> {
+        languages(&text.parse::<Table>().unwrap())
+    }
+
+    #[test]
+    fn language_rows_are_read_from_the_core_table() {
+        let r = rows(
+            "[[language]]\nname = \"python\"\nfuel_milli = 20000\nmemory_milli = 4000\n\
+             [[language]]\nname = \"default\"\nfuel_milli = 500\n",
+        )
+        .unwrap();
+        assert_eq!(r[0], LanguageRules { name: "default".into(), fuel_milli: 500, memory_milli: 1000 });
+        assert_eq!((r[1].fuel_milli, r[1].memory_milli), (20000, 4000));
+        assert_eq!(rows(""), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn bad_language_rows_say_where_they_are() {
+        let err = |text: &str| rows(text).unwrap_err();
+        assert_eq!(err("[[language]]\nname = \"Rust\"\n"), "core: [[language]] name \"Rust\" must be 1 to 32 of a-z, 0-9 and _");
+        assert_eq!(err("[[language]]\nname = \"rust\"\nfuel_milli = 0\n"), "core: [[language]] rust: fuel_milli 0 is out of range (1 ..= 1000000)");
+        assert_eq!(err("[[language]]\nname = \"rust\"\n[[language]]\nname = \"rust\"\n"), "core: [[language]] rust appears twice");
+        assert_eq!(err("language = 3\n"), "core: `language` must be an array of [[language]] tables");
+        assert_eq!(err("language = [3]\n"), "core: every [[language]] must be a table");
     }
 }

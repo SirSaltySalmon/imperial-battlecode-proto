@@ -3,10 +3,11 @@ name = "ibc-runner"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Wasmtime host for Imperial Battlecode: runs two wasm bots against the engine with exact per-tick fuel."
+description = "Wasmtime host for Imperial Battlecode: runs two wasm bots against a game with exact per-tick fuel."
 
 [dependencies]
-ibc-abi = { workspace = true, features = ["host"] }
+ibc-game = { workspace = true }
+# Only for the hand-off to ibc-replay, which is still typed on the shooter (src/record.rs).
 ibc-engine = { workspace = true }
 ibc-replay = { workspace = true }
 anyhow = { workspace = true }
@@ -23,4 +24,6 @@ wasmparser = "0.263"
 wasm-encoder = "0.263"
 
 [dev-dependencies]
+# The tests play the shooter.
+ibc-abi = { workspace = true, features = ["host"] }
 wat = "1"

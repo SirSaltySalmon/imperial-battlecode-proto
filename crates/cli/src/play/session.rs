@@ -342,7 +342,7 @@ impl PlayDriver {
     }
 }
 
-impl ibc_runner::Driver for PlayDriver {
+impl ibc_runner::Driver<Match> for PlayDriver {
     fn drives(&self, _unit: u32, _team: i32) -> bool {
         // Every unit can run the team's bot: the player only borrows one at a time.
         false

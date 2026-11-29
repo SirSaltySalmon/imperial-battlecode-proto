@@ -1,7 +1,7 @@
 //! What bots print: stdout and stderr go through the WASI shim's `fd_write` into the unit log, next to
 //! `ibc.log`, capped by the log limit and recorded in the replay turn by turn.
 
-use ibc_engine::Ruleset;
+use ibc_engine::{Match, Ruleset};
 use ibc_replay::Record;
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput};
 
@@ -115,9 +115,9 @@ fn bot(name: &str, wat: &str) -> BotSpec {
 }
 
 fn run(wat: &str, log_limit: usize) -> MatchOutput {
-    let out = run_match(MatchConfig {
+    let out = run_match::<Match>(MatchConfig {
         rules: Ruleset::builtin(),
-        map_text: MAP.into(),
+        scenario: MAP.into(),
         seed: 3,
         bots: [bot("a", wat), bot("idle", IDLE)],
         log_limit,

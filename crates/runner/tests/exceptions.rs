@@ -3,7 +3,7 @@
 //! runs out inside a catch handler), an uncaught exception faults only its unit, and the legacy encoding
 //! is refused. The fuel model itself is covered by tests/fuel.rs.
 
-use ibc_engine::Ruleset;
+use ibc_engine::{Match, Ruleset};
 use ibc_replay::Record;
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput};
 
@@ -110,9 +110,9 @@ fn bot(name: &str, wat: &str) -> BotSpec {
 }
 
 fn run(a: BotSpec, b: BotSpec) -> MatchOutput {
-    run_match(MatchConfig {
+    run_match::<Match>(MatchConfig {
         rules: Ruleset::builtin(),
-        map_text: MAP.into(),
+        scenario: MAP.into(),
         seed: 42,
         bots: [a, b],
         log_limit: 8 << 20,
@@ -316,8 +316,8 @@ fn an_uncaught_exception_faults_only_its_unit() {
 
 #[test]
 fn only_the_standard_encoding_is_accepted() {
-    ibc_runner::check_wasm(&wat::parse_str(THROWER).unwrap()).unwrap();
-    let err = ibc_runner::check_wasm(&wat::parse_str(LEGACY).unwrap()).unwrap_err();
+    ibc_runner::check_wasm::<Match>(&wat::parse_str(THROWER).unwrap()).unwrap();
+    let err = ibc_runner::check_wasm::<Match>(&wat::parse_str(LEGACY).unwrap()).unwrap_err();
     let err = format!("{err:#}");
     assert!(
         err.contains("invalid wasm") && err.contains("legacy_exceptions feature required"),

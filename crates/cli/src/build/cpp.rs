@@ -420,7 +420,8 @@ mod tests {
 
     #[test]
     fn abi_header_declares_every_host_import() {
-        for name in ibc_runner::IBC_IMPORTS {
+        let imports = ibc_runner::import_names::<ibc_engine::Match>();
+        for name in &imports {
             let decl = format!("IBC_IMPORT({name})");
             assert_eq!(
                 CPP_ABI.matches(&decl).count(),
@@ -430,7 +431,7 @@ mod tests {
         }
         assert_eq!(
             CPP_ABI.matches("IBC_IMPORT(").count() - 1,
-            ibc_runner::IBC_IMPORTS.len(),
+            imports.len(),
             "unknown import declared"
         );
         assert!(CPP_ABI.contains(&format!("import_module(\"{}\")", ibc_abi::IMPORT_MODULE)));
@@ -510,7 +511,7 @@ mod tests {
         let starter = repo().join("bots/cpp-starter");
         assert!(is_cpp_bot(&starter));
         let wasm = std::fs::read(build(&starter, true).unwrap()).unwrap();
-        ibc_runner::check_wasm(&wasm).unwrap();
+        ibc_runner::check_wasm::<ibc_engine::Match>(&wasm).unwrap();
         assert!(
             wasm.len() < 64 << 10,
             "cpp-starter grew to {} bytes: did something pull in iostream or printf?",

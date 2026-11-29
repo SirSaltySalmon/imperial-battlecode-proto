@@ -12,6 +12,7 @@ license = "MIT"
 ibc-abi = { path = "crates/abi" }
 ibc-engine = { path = "crates/engine" }
 ibc-engine-wasm = { path = "crates/engine-wasm" }
+ibc-game = { path = "crates/game" }
 ibc-replay = { path = "crates/replay" }
 ibc-runner = { path = "crates/runner" }
 serde = { version = "1", features = ["derive"] }

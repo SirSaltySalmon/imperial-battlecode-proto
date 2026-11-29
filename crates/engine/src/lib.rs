@@ -8,8 +8,8 @@ pub mod abilities;
 pub mod combat;
 pub mod economy;
 pub mod fixed;
+mod game;
 mod host;
-pub mod language;
 pub mod map;
 mod objective;
 mod projectiles;
@@ -19,13 +19,18 @@ pub mod vision;
 mod teamplay;
 pub mod world;
 
+pub use game::Entry;
 pub use host::MAX_ACTS;
 pub use ibc_abi as abi;
-pub use language::LanguageRules;
+pub use ibc_game::limits as language;
+pub use ibc_game::limits::LanguageRules;
+pub use ibc_game::{DebugDraw, StateHashes};
 pub use map::Map;
 pub use rules::{RulesSource, Ruleset};
 pub use stats::{Kill, MatchStats};
 pub use world::World;
+
+use ibc_game::Fnv;
 
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -34,63 +39,6 @@ pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn rules_json(rules: &Ruleset) -> String {
     host::rules_json(rules)
 }
-
-/// FNV-1a 64. Used for state, map and ruleset hashes.
-pub struct Fnv(u64);
-
-impl Fnv {
-    pub fn new() -> Fnv {
-        Fnv(0xcbf29ce484222325)
-    }
-    pub fn bytes(&mut self, b: &[u8]) {
-        for &x in b {
-            self.0 = (self.0 ^ x as u64).wrapping_mul(0x100000001b3);
-        }
-        // length suffix so adjacent fields cannot run together
-        self.0 = (self.0 ^ b.len() as u64).wrapping_mul(0x100000001b3);
-    }
-    pub fn i32(&mut self, v: i32) {
-        for x in v.to_le_bytes() {
-            self.0 = (self.0 ^ x as u64).wrapping_mul(0x100000001b3);
-        }
-    }
-    pub fn u64(&mut self, v: u64) {
-        for x in v.to_le_bytes() {
-            self.0 = (self.0 ^ x as u64).wrapping_mul(0x100000001b3);
-        }
-    }
-    pub fn finish(&self) -> u64 {
-        self.0
-    }
-}
-
-impl Default for Fnv {
-    fn default() -> Self {
-        Fnv::new()
-    }
-}
-
-/// The per-tick state hash, split so that a replay can leave out one team's memory and still verify: `world`
-/// covers everything except team-private memory, `memory[t]` covers team `t`'s team and draft memory.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct StateHashes {
-    pub world: u64,
-    pub memory: [u64; 2],
-}
-
-impl StateHashes {
-    /// One number for the whole state (summaries, goldens).
-    pub fn combined(&self) -> u64 {
-        let mut h = Fnv::new();
-        h.u64(self.world);
-        h.u64(self.memory[0]);
-        h.u64(self.memory[1]);
-        h.finish()
-    }
-}
-
-/// One `debug_draw` call: (unit, kind, x0, y0, x1, y1, color). Never part of the state hash.
-pub type DebugDraw = (u32, u32, i32, i32, i32, i32, u32);
 
 /// Everything a bot can do to the world. A replay is the list of these per tick: every accepted `Act`, and per
 /// team and scope one `MemWrite` of what the team's accepted writes left in memory (`Match::take_inputs`).

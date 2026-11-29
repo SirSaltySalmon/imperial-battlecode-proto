@@ -1,6 +1,6 @@
 //! Fuel, fault and determinism semantics of the runner, checked with tiny hand-written WAT bots.
 
-use ibc_engine::Ruleset;
+use ibc_engine::{Match, Ruleset};
 use ibc_runner::{run_match, scaled_budget, BotSpec, MatchConfig, MatchOutput};
 
 const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
@@ -104,9 +104,9 @@ fn bot(name: &str, wat: &str) -> BotSpec {
 }
 
 fn run(a: BotSpec, b: BotSpec) -> MatchOutput {
-    run_match(MatchConfig {
+    run_match::<Match>(MatchConfig {
         rules: Ruleset::builtin(),
-        map_text: MAP.into(),
+        scenario: MAP.into(),
         seed: 42,
         bots: [a, b],
         log_limit: 8 << 20,
@@ -287,9 +287,9 @@ fn replay_verifies_and_roundtrips() {
 
 #[test]
 fn frames_are_collected_on_request() {
-    let out = run_match(MatchConfig {
+    let out = run_match::<Match>(MatchConfig {
         rules: Ruleset::builtin(),
-        map_text: MAP.into(),
+        scenario: MAP.into(),
         seed: 1,
         bots: [bot("idle", IDLE), bot("idle", IDLE)],
         log_limit: 1024,
@@ -313,17 +313,17 @@ fn unsupported_imports_fail_the_load_with_a_list() {
       (import "ibc" "end_turn" (func))
       (memory (export "memory") 1)
       (func (export "_start")))"#;
-    let err = ibc_runner::check_wasm(&wat::parse_str(bad).unwrap()).unwrap_err().to_string();
+    let err = ibc_runner::check_wasm::<Match>(&wat::parse_str(bad).unwrap()).unwrap_err().to_string();
     assert!(err.contains("wasi_snapshot_preview1.sock_accept") && err.contains("env.whatever"), "{err}");
     assert!(!err.contains("end_turn"), "{err}");
-    ibc_runner::check_wasm(&wat::parse_str(MOVER).unwrap()).unwrap();
+    ibc_runner::check_wasm::<Match>(&wat::parse_str(MOVER).unwrap()).unwrap();
 }
 
 #[test]
 fn log_is_capped_but_writes_succeed() {
-    let out = run_match(MatchConfig {
+    let out = run_match::<Match>(MatchConfig {
         rules: Ruleset::builtin(),
-        map_text: MAP.into(),
+        scenario: MAP.into(),
         seed: 1,
         bots: [bot("getter", GETTER), bot("idle", IDLE)],
         log_limit: 100,
