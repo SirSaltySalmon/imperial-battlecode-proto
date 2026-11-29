@@ -77,7 +77,7 @@ multi-arch bases and the release workflow cross-builds `aarch64`, but nothing ha
    firewall, hence the `iptables` lines:
 
    ```sh
-   sudo iptables -I INPUT 6 -p tcp -m multiport --dports 80,443 -m state --state NEW -j ACCEPT
+   sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -m state --state NEW -j ACCEPT
    sudo netfilter-persistent save
    curl -fsSL https://get.docker.com | sudo sh
    git clone -b vercel-deployer https://github.com/SirSaltySalmon/imperial-battlecode-proto ibc && cd ibc

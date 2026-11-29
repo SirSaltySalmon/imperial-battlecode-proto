@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/v1/:path*",
-      "destination": "https://144-21-53-59.sslip.io/v1/:path*"
+      "destination": "https://141-147-99-203.sslip.io/v1/:path*"
     },
     { "source": "/((?!v1/|viewer/)[^.]*)", "destination": "/index.html" }
   ]
