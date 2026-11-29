@@ -78,6 +78,9 @@ one map or one weapon is a smell.
 size and interval; do not act on differences inside it.
 - **Bad bot results might be a bot bug.** Read the replay and the logs before dropping an idea.
 - **Delete what lost.** No dead switches and no commented-out code; git is the archive.
+- **Nothing is in production yet.** The game has never been released, so there is no old version to stay
+compatible with. Break formats, APIs, schemas and stored data freely, and do not write readers, fallbacks or
+migrations for older versions. If you find one, remove it.
 - **Write down what you measured.** A balance change comes with the league table before and after.
 
 ## Conventions
