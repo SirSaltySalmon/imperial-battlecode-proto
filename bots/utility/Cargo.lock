@@ -30,9 +30,14 @@ name = "ibc-engine"
 version = "0.3.0"
 dependencies = [
  "ibc-abi",
+ "ibc-game",
  "serde_json",
  "toml",
 ]
+
+[[package]]
+name = "ibc-game"
+version = "0.3.0"
 
 [[package]]
 name = "indexmap"
