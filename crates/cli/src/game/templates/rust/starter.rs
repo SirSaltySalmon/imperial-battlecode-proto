@@ -23,7 +23,7 @@ impl Bot for {{type}} {
     fn new() -> Self {
         // Rules and the map never change: read them once. Never hard-code a number the rules give you.
         let core = core_rules();
-        {{type}} { core, nav: Navigator::new(), gun: Gunner::new(&core) }
+        {{type}} { core, nav: Navigator::new(), gun: Gunner::new() }
     }
 
     fn turn(&mut self) {
