@@ -127,8 +127,8 @@ platform crate depends on platform crates only (`cargo xtask deps`).
 
 **The game** (the title). The game this repository puts on the platform, the shooter: the crates under `game/`
 (engine, bot ABI, native harness, tools, the CLI's game module `game/cli`), with `sdk/`, `bots/`, `maps/` and
-`rules/`. Always "the game" or "the shooter", with the article; "a game" and "games" are played games
-(**Game**, above). A fork replaces it (`docs/FORKING.md`).
+`rules/`. "A game" and "games" are always played games (**Game**, above); where "the game" could be read as
+one of them, say "the shooter". A fork replaces it (`docs/FORKING.md`).
 
 **Binding** (app). A crate that puts the game on the platform and so depends on both: the binaries under `apps/`
 (`ibc`, and `ibc-coordinator` in package `ibc-server`) and `xtask`. Which game they link is the one line
