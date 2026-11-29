@@ -62,7 +62,7 @@ Builds are bounded by RAM before cores; a saturated machine makes every command 
 
 - **Check with the cheapest thing that proves the change.** `cargo check -p <crate>`, then `cargo test -p <crate>`
 for the crate you touched, then `ibc-sim` or `ibc-bench --backend native` for match behaviour. Only work in
-`platform/runner`, `apps/cli`, the services or the SDKs needs `ibc run`, the wasm goldens or a release `ibc`.
+`platform/runner`, `apps/cli`, `game/cli`, the services or the SDKs needs `ibc run`, the wasm goldens or a release `ibc`.
 - **Workers do not run the whole-tree checks.** `cargo xtask check`, `cargo test --workspace`, `cargo xtask docs`,
 `cargo xtask golden verify` and the end-to-end match run once, by whoever integrates the branches.
 - **Shared work is done once and handed over.** The base commit's release binaries and its "before" bench table
