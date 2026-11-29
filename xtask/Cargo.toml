@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Repository tasks: `cargo xtask check | golden | engine-wasm | dist | patch-id | docs`."
+description = "Repository tasks: `cargo xtask check | deps | golden | engine-wasm | dist | patch-id | docs`."
 
 # No wasmtime here on purpose: the native goldens and the patch identity must build in seconds.
 [dependencies]

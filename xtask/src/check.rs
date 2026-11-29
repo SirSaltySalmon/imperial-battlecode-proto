@@ -1,6 +1,7 @@
-//! `cargo xtask check [fmt] [clippy] [test] [--exclude <package>]... [--strict]`
+//! `cargo xtask check [deps] [fmt] [clippy] [test] [--exclude <package>]... [--strict]`
 //!
-//! What CI runs on every PR. With no step named, all three run in order.
+//! What CI runs on every PR. With no step named, all four run in order. `deps` (the platform/game
+//! dependency ratchet, `deps.rs`) goes first: it reads only the manifests, so it fails in seconds.
 //!
 //! `cargo fmt --check` and `clippy -D warnings` are enforced on the packages in `ENFORCED` only: the rest
 //! of the tree predates this check and is neither rustfmt-clean nor warning-free, and cleaning it up
@@ -8,6 +9,7 @@
 //! linted (clippy's deny-by-default lints fail the build) and its backlog is printed as warnings.
 //! After that commit, pass `--strict` in CI: it enforces both on the whole workspace.
 
+use crate::deps;
 use crate::util::{self, Args, Result};
 use std::process::Command;
 
@@ -73,16 +75,17 @@ pub fn main(args: &[String]) -> Result<()> {
     let excludes = args.values("--exclude")?;
     let mut steps = args.rest()?;
     if steps.is_empty() {
-        steps = vec!["fmt".to_string(), "clippy".to_string(), "test".to_string()];
+        steps = ["deps", "fmt", "clippy", "test"].map(String::from).to_vec();
     }
     for step in &steps {
         match step.as_str() {
+            "deps" => deps::main(&[])?,
             "fmt" => fmt(strict)?,
             "clippy" => clippy(&excludes, strict)?,
             "test" => test(&excludes)?,
             other => {
                 return Err(format!(
-                    "check: unknown step {other:?} (steps: fmt, clippy, test)"
+                    "check: unknown step {other:?} (steps: deps, fmt, clippy, test)"
                 ))
             }
         }
