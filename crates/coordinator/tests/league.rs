@@ -355,7 +355,7 @@ async fn a_finished_ranked_series_updates_ratings_and_the_ladder_snapshot() {
         sha256_hex(&replay),
         detail["replay_sha256"].as_str().unwrap()
     );
-    // A stored file that is not a format-2 replay cannot be redacted, so the public view refuses it.
+    // A stored file that is not a replay in the current format cannot be redacted, so the public view refuses it.
     assert_eq!(
         h.call(
             "GET",

@@ -160,7 +160,7 @@ fn redacted(
         .get(sha256)
         .map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::not_found(format!("no blob {sha256}")))?;
-    // Replays recorded before format 2 cannot be redacted; only the admin's view=full serves them.
+    // Replays recorded in an older format cannot be redacted; only the admin's view=full serves them.
     let replay = Replay::decode(&full).map_err(|e| {
         ApiError::new(
             StatusCode::GONE,
