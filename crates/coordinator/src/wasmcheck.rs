@@ -212,7 +212,7 @@ pub use ibc_replay::{detect_languages, LANGUAGE_SECTION};
 mod tests {
     use super::*;
 
-    /// The modules crates/runner/tests/exceptions.rs gives the runner: both sides must agree on them.
+    /// The modules crates/cli/tests/shooter_exceptions.rs gives the runner: both sides must agree on them.
     const THROWER: &str = include_str!("../../../fixtures/exceptions/thrower.wat");
     const LEGACY: &str = include_str!("../../../fixtures/exceptions/legacy.wat");
 
