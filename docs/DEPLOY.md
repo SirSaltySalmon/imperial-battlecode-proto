@@ -79,7 +79,7 @@ multi-arch bases and the release workflow cross-builds `aarch64`, but nothing ha
    ```sh
    sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -m state --state NEW -j ACCEPT
    sudo netfilter-persistent save
-   curl -fsSL https://get.docker.com | sudo sh
+   sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 docker-buildx
    git clone -b vercel-deployer https://github.com/SirSaltySalmon/imperial-battlecode-proto ibc && cd ibc
    cp deploy/demo.env.example deploy/.env && nano deploy/.env    # tokens, IBC_SITE_HOST, IBC_PUBLIC_URL
    sudo docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.demo.yml up -d --build
