@@ -3,7 +3,7 @@
 
 import type { Pairing, Tournament } from "../api";
 import { actionButton, h, link, section, table } from "../dom";
-import { decidedText, isFlagged, pairingSide } from "../format";
+import { decidedText, isFlagged, pairingSide, tournamentFacts } from "../format";
 import { href } from "../router";
 import type { Ctx, Page } from "../session";
 
@@ -92,7 +92,7 @@ export const tournament: Page = (ctx) => {
       const flaggedCount = t.rounds.flatMap((r) => r.pairings).filter(isFlagged).length;
       return [
         h("h1", {}, t.name),
-        h("p", {}, `${t.format} elimination · ${t.status}`, t.maps ? ` · maps: ${t.maps.join(", ")}` : ""),
+        h("p", {}, tournamentFacts(t)),
         admin ? adminControls(ctx, t) : null,
         admin
           ? h("label", { class: "check" }, filter, ` Only pairings decided by seed (${flaggedCount})`)

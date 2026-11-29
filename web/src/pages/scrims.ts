@@ -1,5 +1,5 @@
-// Request an unranked scrim: opponent, 1–5 games, maps, which of my versions, or a rematch against the
-// opponent version of an earlier series.
+// Request an unranked scrim: opponent, 1–5 games, maps (where games are played on maps), which of my versions,
+// or a rematch against the opponent version of an earlier series.
 
 import type { ScrimRequest } from "../api";
 import { h, errorBox, field, link, notice, onSubmit } from "../dom";
@@ -20,8 +20,11 @@ async function opponentPicker(ctx: Ctx, chosen: string): Promise<HTMLSelectEleme
   return el;
 }
 
-/** Pool maps to tick; `null` when the pool is empty (a game played without maps has none to pick). */
+/** Pool maps to tick; `null` where games are played without maps, or when there is no pool map to pick. Without
+ * the picker the server chooses, so a failed lookup leaves it out. */
 async function mapPicker(ctx: Ctx): Promise<(HTMLElement & { chosen(): string[] }) | null> {
+  const config = await ctx.api.config().catch(() => null);
+  if (config?.scenarios !== "required") return null;
   const maps = (await ctx.api.maps().catch(() => [])).filter((m) => m.in_pool);
   if (maps.length === 0) return null;
   const boxes = maps.map((m) => h("input", { type: "checkbox", value: m.name }));

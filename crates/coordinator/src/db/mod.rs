@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS ladder_snapshots(
 CREATE TABLE IF NOT EXISTS tournaments(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, field TEXT NOT NULL, maps TEXT NOT NULL,
   map_shas TEXT, status TEXT NOT NULL, excluded TEXT, winner TEXT, created_at INTEGER NOT NULL,
-  locked_at INTEGER, started_at INTEGER, finished_at INTEGER, revealed_at INTEGER);
+  locked_at INTEGER, started_at INTEGER, finished_at INTEGER, revealed_at INTEGER, games INTEGER);
 CREATE TABLE IF NOT EXISTS tournament_entrants(
   tournament_id TEXT NOT NULL REFERENCES tournaments(id), seed INTEGER NOT NULL, team_id TEXT NOT NULL,
   submission_id TEXT NOT NULL, rating INTEGER, provisional INTEGER NOT NULL, PRIMARY KEY(tournament_id, seed));
@@ -135,6 +135,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("submissions", "note", "TEXT"),
     ("series", "placement_for", "TEXT"),
     ("jobs", "lease_runners", "TEXT"),
+    // Games per pairing; NULL in a row stored before it was its own number: one per map.
+    ("tournaments", "games", "INTEGER"),
 ];
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {

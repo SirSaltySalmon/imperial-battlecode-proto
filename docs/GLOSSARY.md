@@ -107,9 +107,11 @@ change ratings. It uses the opponent's live submission, or exactly the submissio
 series against you.
 
 **Tournament.** A bracket (single or double elimination) run by the organisers on submissions locked at a
-set time, seeded from the ladder, on maps hidden until it starts.
+set time, seeded from the ladder, on maps hidden until the organisers reveal them (or on no map, where games
+are played without maps).
 
-**Pairing.** One bracket match-up in a tournament round: two teams play every tournament map, one game each.
+**Pairing.** One bracket match-up in a tournament round: two teams play every tournament map, one game each
+(where games are played without maps, the tournament's odd number of games).
 **decided_by** records how the pairing was won: `games` (more games won), `score` (games level, the larger
 game `score` summed over its games: rounds won, overtime included), or `seed` (both level, the higher seed
 advanced; flagged for the organisers). `null` while unfinished.

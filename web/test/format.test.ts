@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type Match, type Pairing } from "../src/api";
 import {
   cellText,
+  checkTournamentGames,
   checkTournamentMaps,
   decidedText,
   errorText,
@@ -18,6 +19,7 @@ import {
   seriesScoreText,
   splitList,
   tierLabel,
+  tournamentFacts,
   viewerHref,
   replayPath,
 } from "../src/format";
@@ -156,6 +158,21 @@ describe("brackets", () => {
     expect(checkTournamentMaps(["a", "b"])).toMatch(/odd/);
     expect(checkTournamentMaps(["a", "b", "c"])).toBeNull();
     expect(splitList("a, b ,, c")).toEqual(["a", "b", "c"]);
+  });
+  it("wants an odd, whole number of games where there are no maps", () => {
+    expect(checkTournamentGames(3)).toBeNull();
+    expect(checkTournamentGames(1)).toBeNull();
+    expect(checkTournamentGames(4)).toMatch(/odd/);
+    expect(checkTournamentGames(0)).not.toBeNull();
+    expect(checkTournamentGames(2.5)).not.toBeNull();
+    expect(checkTournamentGames(Number(""))).not.toBeNull();
+  });
+  it("describes a tournament, with a maps part only when there are maps to show", () => {
+    const t = { format: "single" as const, status: "running", games: 3, maps: ["a", "b", "c"] };
+    expect(tournamentFacts(t)).toBe("single elimination · running · 3 games per pairing · maps: a, b, c");
+    expect(tournamentFacts({ ...t, maps: [] })).toBe("single elimination · running · 3 games per pairing");
+    expect(tournamentFacts({ ...t, maps: null, games: 1 })).toBe("single elimination · running · 1 game per pairing");
+    expect(tournamentFacts({ format: "double", status: "draft", maps: null })).toBe("double elimination · draft");
   });
 });
 

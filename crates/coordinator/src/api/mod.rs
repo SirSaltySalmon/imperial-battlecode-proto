@@ -120,6 +120,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/tournaments", get(tournaments::list))
         .route("/v1/tournaments/{id}", get(tournaments::get))
         .route("/v1/patch", get(public::patch))
+        .route("/v1/config", get(public::config))
         .route("/v1/distribution", get(distribution::distribution))
         .route("/metrics", get(public::metrics))
         .route("/healthz", get(public::healthz))

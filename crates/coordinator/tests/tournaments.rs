@@ -120,6 +120,88 @@ async fn drafts_are_validated() {
 }
 
 #[tokio::test]
+async fn games_per_pairing_is_one_per_map_where_games_are_played_on_maps() {
+    let h = Harness::new(|_| {});
+    setup(&h, &["alpha", "beta"]).await;
+    let maps = json!(["t1", "t2", "t3"]);
+    let (status, out) = h
+        .call(
+            "POST",
+            "/v1/admin/tournaments",
+            Some(ADMIN),
+            json!({"name": "x", "format": "single", "maps": maps, "games": 5}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
+    assert!(
+        out["message"]
+            .as_str()
+            .unwrap()
+            .contains("one game per map"),
+        "{out}"
+    );
+    // A number of games instead of maps is refused as an empty map list is.
+    let (status, out) = h
+        .call(
+            "POST",
+            "/v1/admin/tournaments",
+            Some(ADMIN),
+            json!({"name": "x", "format": "single", "games": 3}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
+    assert!(out["message"]
+        .as_str()
+        .unwrap()
+        .contains("odd number of maps"));
+    let t = h
+        .admin(
+            "POST",
+            "/v1/admin/tournaments",
+            json!({"name": "x", "format": "single", "maps": maps, "games": 3}),
+        )
+        .await;
+    assert_eq!((&t["games"], &t["map_count"]), (&json!(3), &json!(3)));
+}
+
+#[tokio::test]
+async fn a_tournament_stored_without_games_per_pairing_plays_one_game_per_map() {
+    let h = Harness::new(|_| {});
+    setup(&h, &["alpha", "beta"]).await;
+    // The row as drafts were stored before games per pairing had a column of its own.
+    let id = "tnstored";
+    h.app
+        .db
+        .tx(|tx| {
+            Ok(tx.execute(
+                "INSERT INTO tournaments(id, name, format, field, maps, status, created_at)
+                 VALUES (?1, 'old', 'single', '{\"kind\":\"all\"}', '[\"t1\",\"t2\",\"t3\"]', 'draft', 1)",
+                [id],
+            )?)
+        })
+        .unwrap();
+    assert_eq!(public_view(&h, id).await["games"], 3);
+    act(&h, id, "lock").await;
+    act(&h, id, "start").await;
+    let w = MockWorker::register(&h, "w", false).await;
+    assert_eq!(run_out(&h, &w).await, 3);
+    let view = public_view(&h, id).await;
+    assert_eq!(view["status"], "finished", "{view}");
+    let won = pairings(&view).remove(0)["games_won"].clone();
+    assert_eq!(won[0].as_f64().unwrap() + won[1].as_f64().unwrap(), 3.0);
+    let played: Vec<String> = h
+        .app
+        .db
+        .tx(|tx| {
+            let mut st = tx.prepare("SELECT map_name FROM games ORDER BY idx")?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(played, ["t1", "t2", "t3"]);
+}
+
+#[tokio::test]
 async fn lock_leaves_out_sanctioned_teams() {
     let h = Harness::new(|_| {});
     let teams = setup(&h, &["alpha", "beta", "gamma"]).await;
