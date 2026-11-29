@@ -186,7 +186,7 @@ impl Client {
         }
     }
 
-    /// Returns the response (`lease_expires_at`, and `lease_secs` from a coordinator that sends it).
+    /// Returns the response (`lease_expires_at`, `lease_secs`).
     pub fn heartbeat(&self, job_id: &str, lease_token: &str) -> Result<Value, ApiError> {
         let path = format!("/v1/jobs/{}/heartbeat", segment(job_id));
         self.post(

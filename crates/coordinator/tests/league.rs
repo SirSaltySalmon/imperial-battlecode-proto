@@ -355,17 +355,18 @@ async fn a_finished_ranked_series_updates_ratings_and_the_ladder_snapshot() {
         sha256_hex(&replay),
         detail["replay_sha256"].as_str().unwrap()
     );
-    // A stored file that is not a replay in the current format cannot be redacted, so the public view refuses it.
-    assert_eq!(
-        h.call(
+    // A stored file that does not decode as a replay cannot be redacted, so the public view refuses it.
+    let (status, err) = h
+        .call(
             "GET",
             &format!("/v1/matches/{match_id}/replay"),
             None,
-            Value::Null
+            Value::Null,
         )
-        .await
-        .0,
-        StatusCode::GONE
+        .await;
+    assert_eq!(
+        (status, err["error"].as_str()),
+        (StatusCode::INTERNAL_SERVER_ERROR, Some("replay_corrupt"))
     );
     assert_eq!(
         h.call("GET", "/v1/matches/nope", None, Value::Null).await.0,

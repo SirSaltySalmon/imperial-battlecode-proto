@@ -1,5 +1,5 @@
-//! The additions to lease protocol v1 (docs/JOBS.md): `release`, `fail` with `code: "timeout"`,
-//! `lease_secs`, `runner_blobs`, and the `outcome` / `wall_ms` of a result.
+//! Lease protocol v1 (docs/JOBS.md) past the basic lease and complete: `release`, `fail` with
+//! `code: "timeout"`, `lease_secs`, `runner_blobs`, and the `outcome` / `wall_ms` of a result.
 
 mod common;
 
@@ -186,16 +186,18 @@ async fn results_must_state_a_consistent_outcome_and_unfinished_games_are_not_ra
         let (status, err) = post(&jobs[0], result.clone()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{outcome}: {err}");
     }
-    result["wall_ms"] = json!(-3);
-    assert_eq!(post(&jobs[0], result).await.0, StatusCode::BAD_REQUEST);
+    let (_, good) = fake_result(&jobs[0], false);
+    for wall_ms in [json!(-3), Value::Null] {
+        let mut result = good.clone();
+        result["wall_ms"] = wall_ms;
+        assert_eq!(post(&jobs[0], result).await.0, StatusCode::BAD_REQUEST);
+    }
+    let mut without = good.clone();
+    without.as_object_mut().unwrap().remove("wall_ms");
+    assert_eq!(post(&jobs[0], without).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(post(&jobs[0], good).await.0, StatusCode::OK);
 
-    // An old worker without `outcome`: the summary's is used. An unfinished game (winner null too) is
-    // stored and shown but not rated, and not counted as a draw.
-    let (replay, mut old) = fake_result(&jobs[0], false);
-    old.as_object_mut().unwrap().remove("outcome");
-    old.as_object_mut().unwrap().remove("wall_ms");
-    h.blob(&replay).await;
-    assert_eq!(post(&jobs[0], old).await.0, StatusCode::OK);
+    // An unfinished game (winner null too) is stored and shown but not rated, and not counted as a draw.
     let (replay, mut unfinished) = fake_result(&jobs[1], false);
     unfinished["winner"] = Value::Null;
     unfinished["outcome"] = json!("unfinished");

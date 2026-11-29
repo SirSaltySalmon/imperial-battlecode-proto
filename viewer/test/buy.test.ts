@@ -9,7 +9,7 @@ const RAW = JSON.parse(readFileSync(new URL("./fixtures/rules.json", import.meta
 function shop(edit: (raw: typeof RAW) => void = () => {}): ShopRules {
   const raw = structuredClone(RAW);
   edit(raw);
-  return parseShopRules(raw)!;
+  return parseShopRules(raw);
 }
 
 describe("buy menu", () => {
@@ -73,11 +73,6 @@ describe("buy menu", () => {
     expect(economyList(s)).toContainEqual(["default sidearm", "pistol"]);
     expect(economyList(s)).toContainEqual(["start credits", "800 cr"]);
     expect(buyTables(s).map((t) => t.title)).toEqual(["Weapons", "Abilities", "Kits", "Armour and gear"]);
-  });
-
-  it("an engine build without the tables has no buy menu", () => {
-    expect(parseShopRules({ max_hp: 100, weapons: ["pistol"] })).toBeNull();
-    expect(parseShopRules(null)).toBeNull();
   });
 
   it("formats fields by unit and orders columns", () => {

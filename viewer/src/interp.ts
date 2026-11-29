@@ -63,7 +63,7 @@ export type StopFn = (p: ProjectileFrame) => Vec2 | null;
  *  - A bullet that ended during the tick is in the next frame's `ended` (trails): it flies from where it was
  *    to where it ended, its tail following it in, so a shot fired and stopped within one tick is seen too.
  *  - A bullet of the current frame with neither hit something during the tick: it flies on until `stop`
- *    says where it ended, then disappears (thrown devices, and frames without trails).
+ *    says where it ended, then disappears (thrown devices).
  */
 export function interpShots(
   cur: ProjectileFrame[],

@@ -49,6 +49,9 @@ const match = (over: Partial<Match> = {}): Match => ({
 const pairing = (over: Partial<Pairing> = {}): Pairing => ({
   a: "t1",
   b: "t2",
+  a_name: "Alpha",
+  b_name: "Beta",
+  state: "done",
   seed_a: 1,
   seed_b: 8,
   games_won: [1, 1],
@@ -59,9 +62,6 @@ const pairing = (over: Partial<Pairing> = {}): Pairing => ({
 });
 
 describe("errors as text", () => {
-  it("says not available yet for missing endpoints", () => {
-    expect(errorText(new ApiError(404, "", "HTTP 404", null))).toMatch(/not available yet/i);
-  });
   it("gives the retry time of a 429", () => {
     expect(errorText(new ApiError(429, "rate_limited", "Too many uploads.", 125))).toBe(
       "Too many uploads. Try again in 3 min.",
@@ -147,11 +147,10 @@ describe("brackets", () => {
     expect(decidedText(pairing({ decided_by: null }))).toBe("");
   });
   it("names sides", () => {
-    expect(pairingSide(pairing({ a_name: "Alpha" }), "a")).toBe("Alpha");
-    expect(pairingSide(pairing(), "b")).toBe("t2");
-    expect(pairingSide(pairing({ b: null }), "b")).toBe("bye");
-    expect(pairingSide(pairing({ b: null, state: "bye" }), "b")).toBe("bye");
-    expect(pairingSide(pairing({ b: null, state: "waiting" }), "b")).toBe("to be decided");
+    expect(pairingSide(pairing(), "a")).toBe("Alpha");
+    expect(pairingSide(pairing(), "b")).toBe("Beta");
+    expect(pairingSide(pairing({ b: null, b_name: null, state: "bye" }), "b")).toBe("bye");
+    expect(pairingSide(pairing({ b: null, b_name: null, state: "waiting" }), "b")).toBe("to be decided");
   });
   it("wants an odd map count", () => {
     expect(checkTournamentMaps([])).not.toBeNull();
@@ -172,7 +171,6 @@ describe("brackets", () => {
     expect(tournamentFacts(t)).toBe("single elimination · running · 3 games per pairing · maps: a, b, c");
     expect(tournamentFacts({ ...t, maps: [] })).toBe("single elimination · running · 3 games per pairing");
     expect(tournamentFacts({ ...t, maps: null, games: 1 })).toBe("single elimination · running · 1 game per pairing");
-    expect(tournamentFacts({ format: "double", status: "draft", maps: null })).toBe("double elimination · draft");
   });
 });
 

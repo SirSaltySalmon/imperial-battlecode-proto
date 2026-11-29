@@ -46,8 +46,6 @@ pub struct State {
     /// (job_id, reason) of `release` calls. A released job is not queued again (the scripts here do not
     /// need it; a real coordinator re-queues it and keeps it from this worker for a while).
     pub released: Vec<(String, String)>,
-    /// Answer `release` with 404, as a coordinator that predates it does.
-    pub no_release: bool,
     pub first_lease: Option<Instant>,
     pub last_report: Option<Instant>,
     seq: u64,
@@ -369,7 +367,6 @@ fn job_action(st: &mut State, job_id: &str, action: &str, body: &Value) -> Reply
                        "lease_secs": lease_secs}),
             )
         }
-        "release" if st.no_release => err(404, "no_such_endpoint"),
         // Idempotent for the same lease token.
         "complete" | "fail" | "release"
             if done && st.leased.get(job_id).is_some_and(|(t, _)| t == token) =>

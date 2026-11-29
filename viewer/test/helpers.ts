@@ -83,6 +83,7 @@ export function frame(over: Partial<Frame> = {}): Frame {
     charge: { state: 0, x: 0, y: 0 },
     units: [],
     projectiles: [],
+    trails: [],
     effects: [],
     drops: [],
     events: [],
@@ -91,6 +92,9 @@ export function frame(over: Partial<Frame> = {}): Frame {
     ...over,
   };
 }
+
+/** The `dir`, `src_x` and `src_y` of an event that tells no one where it came from. */
+export const NO_SOURCE = { dir: -1, src_x: -2147483648, src_y: -2147483648 };
 
 export function bullet(over: Partial<ProjectileFrame> = {}): ProjectileFrame {
   return { owner: 0, team: 0, weapon: 0, kind: 0, x: 2000, y: 2000, vx: 1000, vy: 0, ...over };

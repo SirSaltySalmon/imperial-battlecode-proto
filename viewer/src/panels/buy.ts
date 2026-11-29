@@ -183,13 +183,11 @@ export class BuyMenu {
     root.hidden = true;
   }
 
-  /** `loaded`: a replay is open (so a null `shop` means its engine build exports no rule tables). */
-  setRules(shop: ShopRules | null, loaded: boolean): void {
+  /** `null`: no replay is open. */
+  setRules(shop: ShopRules | null): void {
     const head = el("div", "overlay-head", el("h2", "", "Buy menu"), el("span", "hint", "B or Esc to close"));
     if (!shop) {
-      const text = loaded
-        ? "The engine build that plays this replay does not export its rule tables."
-        : "Open a replay: the buy menu shows the ruleset of the engine build that plays it.";
+      const text = "Open a replay: the buy menu shows the ruleset of the engine build that plays it.";
       this.root.replaceChildren(head, el("p", "note", text));
       return;
     }

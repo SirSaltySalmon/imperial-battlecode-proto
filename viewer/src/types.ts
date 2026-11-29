@@ -159,17 +159,18 @@ export interface EventFrame {
   value: number;
   /**
    * What the target alone learned of where a hit came from (`EVENT_DAMAGE`, `EVENT_EFFECT`): the angle from it
-   * back along a bullet or towards an effect's centre, else -1. Absent from older engine builds.
+   * back along a bullet or towards an effect's centre, else -1.
    */
-  dir?: number;
+  dir: number;
   /** The effect's centre for an effect's hit, else -2147483648 (a bullet never tells where its shooter is). */
-  src_x?: number;
-  src_y?: number;
+  src_x: number;
+  src_y: number;
 }
 
 /**
- * What a unit carries, added to frames by `crates/engine-wasm/src/view.rs` (absent from older engine builds).
- * Indexed like the abilities and weapon slots of the rules: slot 0 primary / signature, slot 1 sidearm / bought.
+ * What a unit carries, added to frames by `crates/engine-wasm/src/view.rs` (so absent from the frames `ibc play`
+ * sends). Indexed like the abilities and weapon slots of the rules: slot 0 primary / signature, slot 1 sidearm /
+ * bought.
  */
 export interface LoadoutFrame {
   id: number;
@@ -199,8 +200,7 @@ export interface Frame {
   charge: { state: number; x: number; y: number };
   units: UnitFrame[];
   projectiles: ProjectileFrame[];
-  /** Absent from frames of engines before trails. */
-  trails?: TrailFrame[];
+  trails: TrailFrame[];
   effects: EffectFrame[];
   drops: DropFrame[];
   events: EventFrame[];

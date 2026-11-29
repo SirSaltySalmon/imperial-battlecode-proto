@@ -27,8 +27,7 @@ pub struct Config {
     pub job_timeout: Duration,
     /// Longest gap between heartbeats; a shorter lease (`lease_secs`) brings it down to a sixth of the lease.
     pub heartbeat_interval: Duration,
-    /// How long a lease lasts from grant and from each heartbeat when the coordinator does not say
-    /// (`lease_secs`, protocol 1.1), and the most it is ever assumed to last (180 s in protocol v1).
+    /// The most a lease is ever assumed to last, whatever the coordinator's `lease_secs` says.
     pub lease_duration: Duration,
     pub poll_wait_ms: u64,
     pub http_timeout: Duration,
@@ -111,8 +110,8 @@ Usage: ibc-worker --coordinator URL --runner PATH [options]
   --once                        exit when the queue is empty
   --poll-ms MS                  lease long-poll wait                         [default 25000]
   --heartbeat-secs S            at most this long between heartbeats         [default 30]
-  --lease-secs S                lease length when the coordinator does not say (`lease_secs`), and the
-                                most a lease is ever assumed to last          [default 180]
+  --lease-secs S                the most a lease is ever assumed to last, whatever the coordinator's
+                                `lease_secs` says                             [default 180]
                                 Heartbeats come every min(heartbeat-secs, lease / 6).
   --version, --help
 

@@ -54,11 +54,11 @@ function bracket(t: Tournament, admin: boolean, onlyFlagged: boolean): HTMLEleme
   return h(
     "div",
     { class: "bracket" },
-    t.rounds.map((round, i) =>
+    t.rounds.map((round) =>
       h(
         "div",
         { class: "round" },
-        h("h3", {}, round.name ?? `Round ${i + 1}`),
+        h("h3", {}, round.name),
         round.pairings.filter((p) => !onlyFlagged || isFlagged(p)).map((p) => pairingBox(p, admin)),
       ),
     ),

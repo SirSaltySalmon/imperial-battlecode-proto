@@ -204,11 +204,6 @@ mod tests {
             "b".repeat(64)
         );
         assert_eq!(spec().key(), sha256_hex(text.as_bytes()));
-        // The key a job with this spec got before maps became optional.
-        assert_eq!(
-            spec().key(),
-            "5982deec22de3db972de40b752e08f3488ea28c1977553fa2ffc2228e85209ef"
-        );
     }
 
     #[test]

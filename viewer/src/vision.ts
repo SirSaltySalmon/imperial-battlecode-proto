@@ -2,8 +2,9 @@
 // drops). Mirrors `World::can_see_point` in the engine, in floats; a team sees the union over its living units
 // (`World::team_sees_point`).
 //
-// The numbers and names the viewer needs come from the engine build that plays the replay (`Engine.rules`).
-// The table below is only the fallback for a build that predates that export.
+// The numbers and names the viewer needs come from the engine build that plays the replay (`Engine.rules`),
+// or from `ibc` on the play and lab pages. The table below is what a page without those rules draws with
+// (the map editor), and fills in what the rules it was given leave out.
 
 import { segmentWall, type GameMap } from "./map";
 import { FULL_TURN, S_BLINDED, type UnitFrame, type Vec2 } from "./types";
@@ -17,11 +18,14 @@ export interface ViewRules {
   plant_ticks: number;
   defuse_ticks: number;
   fuse_ticks: number;
-  /** Detonation blast radius; absent for a build that predates it (the viewer then draws no radius). */
+  /**
+   * Detonation blast radius: `viewRules` reads it from the `core` table of the engine's rules export. The play
+   * and lab pages pass their rules in as `ibc` sends them, which have none at the top level, and draw no radius.
+   */
   blast_radius?: number;
   /** Weapon names by weapon id. */
   weapons: string[];
-  /** How far each weapon's bullets fly, by weapon id. Empty for a build that predates it. */
+  /** How far each weapon's bullets fly, by weapon id. Empty in the table below, where aim lines have a fixed length. */
   weapon_ranges: number[];
 }
 
@@ -38,7 +42,7 @@ const RULES_DEFAULT: ViewRules = {
   weapon_ranges: [],
 };
 
-/** The rules to draw with: what the engine reports, over the fallback for anything it does not. */
+/** The rules to draw with: what the page was given, over the table for anything it was not. */
 export function rulesFor(fromEngine: Partial<ViewRules> | null): ViewRules {
   return { ...RULES_DEFAULT, ...fromEngine };
 }

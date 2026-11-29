@@ -258,13 +258,11 @@ pub fn create_series_with(
 pub const REOPENED_NOTE: &str =
     "reopened: a result was invalidated by a quarantine; its games are re-run";
 
-/// The outcome of a finished match by engine slot: the result's `outcome`, or for a worker that does not
-/// send it, the `outcome` of its `summary.json`. `None` for `"unfinished"` (or anything unknown): such a
-/// game has no result and is not rated (it is not a draw).
+/// The outcome of a finished match by engine slot: the result's `outcome`. `None` for `"unfinished"`: such
+/// a game has no result and is not rated (it is not a draw).
 pub fn slot_winner(result: &Value) -> Option<Winner> {
     result
         .get("outcome")
-        .or_else(|| result.get("summary")?.get("outcome"))
         .and_then(Value::as_str)
         .and_then(Winner::from_job_outcome)
 }
@@ -444,13 +442,11 @@ pub fn matchmaking_pool(
     let mut recent_games: BTreeMap<String, u32> = BTreeMap::new();
     {
         let mut st = tx.prepare_cached(
-            "SELECT kind, team_a, team_b, outcome FROM rating_events
-             WHERE kind IN ('game', 'series') AND created_at > ?1",
+            "SELECT team_a, team_b, outcome FROM rating_events WHERE kind = 'series' AND created_at > ?1",
         )?;
         let rows = st.query_map([day], |r| {
-            let (kind, outcome): (String, Option<String>) = (r.get(0)?, r.get(3)?);
-            let games = ratings::event_games(&kind, outcome.as_deref());
-            Ok((r.get::<_, String>(1)?, r.get::<_, String>(2)?, games))
+            let games = ratings::event_games(r.get::<_, Option<String>>(2)?.as_deref());
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, games))
         })?;
         for row in rows {
             let (a, b, games) = row?;
@@ -493,12 +489,11 @@ pub fn matchmaking_pool(
     Ok(out)
 }
 
-/// Mean wall-clock seconds of the matches finished since `since` that reported `wall_ms`. A worker runs one
-/// match per runner process at a time, so this is core-seconds per game. `None` if there are none.
+/// Mean wall-clock seconds (`wall_ms`) of the matches finished since `since`. A worker runs one match per
+/// runner process at a time, so this is core-seconds per game. `None` if there are none.
 pub fn mean_game_seconds(tx: &Transaction, since: i64) -> ApiResult<Option<f64>> {
     let mean: Option<f64> = tx.query_row(
-        "SELECT AVG(json_extract(result, '$.wall_ms')) FROM jobs
-         WHERE finished_at > ?1 AND state = 'done' AND json_extract(result, '$.wall_ms') IS NOT NULL",
+        "SELECT AVG(json_extract(result, '$.wall_ms')) FROM jobs WHERE finished_at > ?1 AND state = 'done'",
         [since],
         |r| r.get(0),
     )?;

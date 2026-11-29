@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS login_failures_email ON login_failures(email, at);
 CREATE UNIQUE INDEX IF NOT EXISTS teams_join_code ON teams(join_code);
 ";
 
-/// Create the tables (after `teams.join_code` was added by `ADDED_COLUMNS`).
+/// Create the tables (after `db::SCHEMA`, which creates `teams`).
 pub fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)
 }

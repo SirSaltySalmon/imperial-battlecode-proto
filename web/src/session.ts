@@ -26,8 +26,8 @@ export interface Ctx {
 export type Page = (ctx: Ctx) => Node | Promise<Node>;
 
 /**
- * The session: `GET me` (cookie or user token). A team or organiser token has no user, so when `me` does not
- * answer for a token, `GET team` says which team (or that it is the organisers).
+ * The session: `GET me` (cookie or user token). A team or organiser token has no user, so when `me` refuses a
+ * token, `GET team` says which team (or that it is the organisers).
  */
 export async function loadSession(api: Api): Promise<Session> {
   try {
@@ -36,7 +36,7 @@ export async function loadSession(api: Api): Promise<Session> {
       return { user: me.user, team: me.team, isAdmin: me.user?.is_admin === true, via: api.hasToken ? "token" : "session" };
     }
   } catch (e) {
-    const expected = e instanceof ApiError && (e.status === 401 || e.status === 403 || e.unavailable);
+    const expected = e instanceof ApiError && (e.status === 401 || e.status === 403);
     if (!expected) throw e;
   }
   if (!api.hasToken) return SIGNED_OUT;

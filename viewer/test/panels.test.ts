@@ -16,9 +16,9 @@ import {
   type LoadoutFrame,
 } from "../src/types";
 import { rulesFor } from "../src/vision";
-import { frame, unit } from "./helpers";
+import { frame, NO_SOURCE, unit } from "./helpers";
 
-const shop = parseShopRules(JSON.parse(readFileSync(new URL("./fixtures/rules.json", import.meta.url), "utf8")))!;
+const shop = parseShopRules(JSON.parse(readFileSync(new URL("./fixtures/rules.json", import.meta.url), "utf8")));
 const view = rulesFor(null);
 
 function loadout(id: number, over: Partial<LoadoutFrame> = {}): LoadoutFrame {
@@ -81,11 +81,8 @@ describe("team tab", () => {
     expect(tabCells(tabUnits(f, shop, view, 2)[1])[TAB_COLUMNS.indexOf("status")]).toBe("dead");
   });
 
-  it("falls back to the weapon in hand for engine builds without loadouts", () => {
-    const rows = tabUnits({ ...f, loadout: undefined }, null, view, 2);
-    expect(rows[0].weapons).toEqual([{ name: "pistol", ammo: 12, inHand: true }]);
-    expect(rows[0].abilities).toEqual([]);
-    expect(rows[0].maxHp).toBe(view.max_hp);
+  it("refuses a frame without every unit's loadout", () => {
+    expect(() => tabUnits({ ...f, loadout: f.loadout!.slice(1) }, shop, view, 2)).toThrow(/no loadout for unit 2/);
   });
 });
 
@@ -94,7 +91,7 @@ function span(round: number, start: number, end: number, attackers = 0): RoundSp
 }
 
 function ev(kind: number, frameIndex: number, round: number, over: Partial<TimedEvent> = {}): TimedEvent {
-  return { kind, actor: 0, target: 2, x: 0, y: 0, value: 1, frame: frameIndex, round, ...over };
+  return { kind, actor: 0, target: 2, x: 0, y: 0, value: 1, ...NO_SOURCE, frame: frameIndex, round, ...over };
 }
 
 const kill = (frameIndex: number, target: number, round = 1) => ev(EVENT_KILL, frameIndex, round, { target });
@@ -145,7 +142,7 @@ describe("kill feed", () => {
     expect(killCause({ ...fireKill, actor: -1 }, [burning], view, shop)).toBe("incendiary");
     expect(killCause({ ...fireKill, actor: -1, x: 20000 }, [burning], view, shop)).toBe("the world");
     // Detonation kills everyone in the blast radius: no killer, no weapon, on the detonation tick.
-    const boom = { ...burntOut, events: [{ kind: EVENT_DETONATE, actor: -1, target: -1, x: 0, y: 0, value: 0 }] };
+    const boom = { ...burntOut, events: [{ kind: EVENT_DETONATE, actor: -1, target: -1, x: 0, y: 0, value: 0, ...NO_SOURCE }] };
     expect(killCause({ ...fireKill, actor: -1, x: 20000 }, [burning, boom], view, shop)).toBe("blast");
     const causes = killCauses(
       { frames: 2, rounds: [span(1, 0, 1)], events: [fireKill] },

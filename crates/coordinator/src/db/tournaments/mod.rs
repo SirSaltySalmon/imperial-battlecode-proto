@@ -18,9 +18,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::model::{BotRef, Class, JobSpec, MapRef};
 use crate::rating::{Outcome, RatingHook};
 use crate::util::random_hex;
-use ibc_rating::bracket::{
-    self, BracketMatch, DecidedBy, Format, PairingGame, MatchState, Seat, Side,
-};
+use ibc_rating::bracket::{self, BracketMatch, Format, MatchState, PairingGame, Seat, Side};
 use ibc_rating::rng::mix64;
 use ibc_rating::Winner;
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -105,7 +103,6 @@ fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> ApiResult<T> {
 fn load(tx: &Transaction, id: &str) -> ApiResult<Tournament> {
     // JSON columns are read as text here and parsed below, where a parse error can be an `ApiError`.
     let mut text: [Option<String>; 5] = Default::default();
-    let mut games: Option<u32> = None;
     let mut t = tx
         .query_row(
             "SELECT id, name, status, winner, created_at, locked_at, started_at, finished_at, revealed_at,
@@ -116,7 +113,6 @@ fn load(tx: &Transaction, id: &str) -> ApiResult<Tournament> {
                 for (i, slot) in text.iter_mut().enumerate() {
                     *slot = r.get(9 + i)?;
                 }
-                games = r.get(14)?;
                 Ok(Tournament {
                     id: r.get(0)?,
                     name: r.get(1)?,
@@ -124,7 +120,7 @@ fn load(tx: &Transaction, id: &str) -> ApiResult<Tournament> {
                     field: Field::All,
                     maps: Vec::new(),
                     map_shas: None,
-                    games: 0,
+                    games: r.get(14)?,
                     status: r.get(2)?,
                     excluded: json!([]),
                     winner: r.get(3)?,
@@ -141,8 +137,6 @@ fn load(tx: &Transaction, id: &str) -> ApiResult<Tournament> {
         .ok_or_else(|| ApiError::internal("bad tournament format"))?;
     t.field = from_json(field.as_deref().unwrap_or("null"))?;
     t.maps = from_json(maps.as_deref().unwrap_or("null"))?;
-    // A row stored before games per pairing was its own number plays one game per map.
-    t.games = games.unwrap_or(t.maps.len() as u32);
     t.map_shas = shas.as_deref().map(from_json).transpose()?;
     if let Some(excluded) = excluded {
         t.excluded = from_json(&excluded)?;
@@ -465,21 +459,9 @@ struct MatchRow {
     decided_by: Option<String>,
 }
 
-/// `decided_by` as stored, under its current name: rows decided before its values were named for games in
-/// general hold `"maps"` and `"rounds"`.
-fn current_decided_by(stored: String) -> String {
-    match stored.as_str() {
-        "maps" => DecidedBy::Games.name().to_owned(),
-        "rounds" => DecidedBy::Score.name().to_owned(),
-        _ => stored,
-    }
-}
-
 fn load_matches(tx: &Transaction, id: &str) -> ApiResult<Vec<MatchRow>> {
-    // `map_halves_a/b` hold the game halves and `rounds_a/b` the summed score: columns keep the names they
-    // were created with, since the schema only ever adds columns.
     let mut st = tx.prepare_cached(
-        "SELECT series_id, map_halves_a, map_halves_b, rounds_a, rounds_b, winner_side, decided_by
+        "SELECT series_id, game_halves_a, game_halves_b, score_a, score_b, winner_side, decided_by
          FROM tournament_matches WHERE tournament_id = ?1 ORDER BY idx",
     )?;
     let rows = st.query_map([id], |r| {
@@ -498,7 +480,7 @@ fn load_matches(tx: &Transaction, id: &str) -> ApiResult<Vec<MatchRow>> {
             winner: r
                 .get::<_, Option<i64>>(5)?
                 .map(|s| if s == 0 { Side::A } else { Side::B }),
-            decided_by: r.get::<_, Option<String>>(6)?.map(current_decided_by),
+            decided_by: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -519,16 +501,11 @@ fn bracket_state(
 /// Queue every pairing whose two seats are known and that has no series yet (the bracket reset only once
 /// the losers champion has won the grand final); close the tournament once its champion is decided.
 fn advance(tx: &Transaction, t: &Tournament, now: i64) -> ApiResult<()> {
-    // A finished tournament keeps its result, even if its bracket would now grow (a reset under newer rules).
-    if t.status == "finished" {
-        return Ok(());
-    }
     let entrants = load_entrants(tx, &t.id)?;
     let rows = load_matches(tx, &t.id)?;
     let (_, states) = bracket_state(t, entrants.len(), &rows);
-    for (idx, state) in states.iter().enumerate() {
-        // A bracket started before the reset was part of the shape has no row for it yet.
-        if !state.playable() || rows.get(idx).is_some_and(|r| r.series_id.is_some()) {
+    for (idx, (state, row)) in states.iter().zip(&rows).enumerate() {
+        if !state.playable() || row.series_id.is_some() {
             continue;
         }
         let [Seat::Team(a), Seat::Team(b)] = state.seats else {
@@ -546,8 +523,7 @@ fn advance(tx: &Transaction, t: &Tournament, now: i64) -> ApiResult<()> {
         };
         let series = queue_pairing(tx, t, idx as i64, &pairing, now)?;
         tx.execute(
-            "INSERT INTO tournament_matches(tournament_id, idx, series_id) VALUES (?1, ?2, ?3)
-             ON CONFLICT(tournament_id, idx) DO UPDATE SET series_id = excluded.series_id",
+            "UPDATE tournament_matches SET series_id = ?3 WHERE tournament_id = ?1 AND idx = ?2",
             params![t.id, idx as i64, series],
         )?;
     }
@@ -692,7 +668,7 @@ pub fn on_series_closed(tx: &Transaction, series: &[String], now: i64) -> ApiRes
         let results: Vec<PairingGame> = games.iter().filter_map(|g| g.result).collect();
         let r = bracket::decide(&results, [seed(&team_a)?, seed(&team_b)?]);
         tx.execute(
-            "UPDATE tournament_matches SET map_halves_a = ?3, map_halves_b = ?4, rounds_a = ?5, rounds_b = ?6,
+            "UPDATE tournament_matches SET game_halves_a = ?3, game_halves_b = ?4, score_a = ?5, score_b = ?6,
                winner_side = ?7, decided_by = ?8 WHERE tournament_id = ?1 AND idx = ?2",
             params![
                 tournament_id,

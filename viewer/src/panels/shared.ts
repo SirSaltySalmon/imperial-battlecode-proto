@@ -38,11 +38,9 @@ function numbers(raw: unknown): Record<string, number> {
   return out;
 }
 
-/** The tables of the engine's rules export, or `null` for an engine build that does not export them. */
-export function parseShopRules(raw: unknown): ShopRules | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const r = raw as Record<string, unknown>;
-  if (!Array.isArray(r.weapon_rules)) return null;
+/** The tables of the engine's rules export. */
+export function parseShopRules(raw: unknown): ShopRules {
+  const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   return {
     weapons: records(r.weapon_rules),
     abilities: records(r.ability_rules),

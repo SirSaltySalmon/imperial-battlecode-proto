@@ -23,6 +23,7 @@ const EMPTY_FRAME: Frame = {
   charge: { state: 0, x: 0, y: 0 },
   units: [],
   projectiles: [],
+  trails: [],
   effects: [],
   drops: [],
   events: [],

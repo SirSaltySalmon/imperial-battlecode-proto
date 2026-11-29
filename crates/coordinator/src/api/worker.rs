@@ -145,7 +145,7 @@ struct CompleteReq {
 }
 
 /// `Result` of docs/JOBS.md: `winner` 0 | 1 | null, `outcome` consistent with it, `score` two integers,
-/// `ticks`, `replay_sha256`, `summary`, optional `wall_ms`. Returns the replay hash.
+/// `ticks`, `replay_sha256`, `summary`, `wall_ms`. Returns the replay hash.
 fn check_result(result: &Value) -> ApiResult<&str> {
     let bad = |what: &str| ApiError::bad_request(format!("result.{what}"));
     if !result.is_object() {
@@ -156,24 +156,17 @@ fn check_result(result: &Value) -> ApiResult<&str> {
         Some(w) if matches!(w.as_i64(), Some(0 | 1)) => w.as_i64(),
         Some(_) => return Err(bad("winner must be 0, 1 or null")),
     };
-    // `outcome` is optional for workers older than its introduction (the summary has it too), but when it is
-    // there it must agree with `winner`: ratings are taken from it.
-    // A worker that sends no `outcome` must have it in the summary: a result without either would be taken
-    // for an unfinished game and silently left out of rating.
-    let outcome = result
-        .get("outcome")
-        .or_else(|| result.get("summary")?.get("outcome"))
-        .map(Value::as_str);
-    match (outcome, winner) {
-        (Some(Some("a")), Some(0)) | (Some(Some("b")), Some(1)) => {}
-        (Some(Some("draw" | "unfinished")), None) => {}
+    // Ratings are taken from `outcome`, so it must agree with `winner`.
+    match (result.get("outcome").and_then(Value::as_str), winner) {
+        (Some("a"), Some(0)) | (Some("b"), Some(1)) => {}
+        (Some("draw" | "unfinished"), None) => {}
         _ => {
             return Err(bad(
                 "outcome must be \"a\" | \"b\" | \"draw\" | \"unfinished\" and agree with winner",
             ))
         }
     }
-    if result.get("wall_ms").is_some_and(|v| !v.is_u64()) {
+    if !result.get("wall_ms").is_some_and(Value::is_u64) {
         return Err(bad("wall_ms must be a non-negative integer"));
     }
     let score_ok = result
