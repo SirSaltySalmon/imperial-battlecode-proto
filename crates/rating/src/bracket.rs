@@ -310,7 +310,7 @@ pub fn champion(states: &[MatchState]) -> Seat {
 /// could not be run or ended unfinished) and each side's score in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct GameResult {
+pub struct PairingGame {
     pub outcome: Option<Outcome>,
     pub score: [u32; 2],
 }
@@ -349,7 +349,7 @@ pub struct PairingResult {
 
 /// Decide a pairing: more games won (a draw is half to each); if level, the larger score summed over the
 /// games; if still level, the higher seed (smaller 0-based `seeds` entry) advances.
-pub fn decide(games: &[GameResult], seeds: [u32; 2]) -> PairingResult {
+pub fn decide(games: &[PairingGame], seeds: [u32; 2]) -> PairingResult {
     let mut halves = [0u32; 2];
     let mut score = [0u32; 2];
     for g in games {
@@ -626,8 +626,8 @@ mod tests {
         assert_eq!(build(Format::Double, 2).len(), 1);
     }
 
-    fn game(outcome: Option<Outcome>, a: u32, b: u32) -> GameResult {
-        GameResult {
+    fn game(outcome: Option<Outcome>, a: u32, b: u32) -> PairingGame {
+        PairingGame {
             outcome,
             score: [a, b],
         }

@@ -17,7 +17,7 @@ use crate::model::{BotRef, Class, JobSpec, MapRef};
 use crate::rating::{Outcome, RatingHook};
 use crate::util::random_hex;
 use ibc_rating::bracket::{
-    self, BracketMatch, DecidedBy, Format, GameResult, MatchState, Seat, Side,
+    self, BracketMatch, DecidedBy, Format, PairingGame, MatchState, Seat, Side,
 };
 use ibc_rating::rng::mix64;
 use ibc_rating::Winner;
@@ -635,7 +635,7 @@ pub fn on_series_closed(tx: &Transaction, series: &[String], now: i64) -> ApiRes
                 |r| r.get(0),
             )?)
         };
-        let results: Vec<GameResult> = games.iter().filter_map(|g| g.result).collect();
+        let results: Vec<PairingGame> = games.iter().filter_map(|g| g.result).collect();
         let r = bracket::decide(&results, [seed(&team_a)?, seed(&team_b)?]);
         tx.execute(
             "UPDATE tournament_matches SET map_halves_a = ?3, map_halves_b = ?4, rounds_a = ?5, rounds_b = ?6,
@@ -679,7 +679,7 @@ fn needs_replay(
 
 struct SeriesGame {
     /// From the series' team A; `None` if the game was not played.
-    result: Option<GameResult>,
+    result: Option<PairingGame>,
     /// Dead-lettered: it could not be run.
     dead: bool,
     /// Dead-lettered by a patch change.
@@ -716,7 +716,7 @@ fn series_games(tx: &Transaction, series_id: &str) -> ApiResult<Vec<SeriesGame>>
 
 /// One finished game from the series' team A (`swapped`: team A played in engine slot B). The result's
 /// `score` is by engine slot; an unfinished game keeps its score but has no outcome.
-fn game_result(result: &Value, swapped: bool) -> GameResult {
+fn game_result(result: &Value, swapped: bool) -> PairingGame {
     let score = |i: usize| {
         result
             .get("score")
@@ -730,7 +730,7 @@ fn game_result(result: &Value, swapped: bool) -> GameResult {
         (Winner::SlotA, false) | (Winner::SlotB, true) => Outcome::AWins,
         (Winner::SlotA, true) | (Winner::SlotB, false) => Outcome::BWins,
     });
-    GameResult {
+    PairingGame {
         outcome,
         score: if swapped {
             [slot_b, slot_a]
