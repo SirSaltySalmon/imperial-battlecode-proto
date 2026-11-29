@@ -11,7 +11,7 @@ A match is a pure function of `(patch, map, bot A, bot B, seed)`. The **patch id
 |---|---|---|
 | engine version | `version` in the root `Cargo.toml` (`ibc_engine::ENGINE_VERSION`) | the mechanics |
 | ruleset hash | hash of the parsed `rules/*.toml` (`Ruleset::hash`) | every tunable number |
-| Wasmtime version | the `=` pin in `crates/runner/Cargo.toml`, `WASMTIME_VERSION`, `Cargo.lock` | fuel accounting is version specific, so a bot can run out of fuel on a different tick |
+| Wasmtime version | the `=` pin in `platform/runner/Cargo.toml`, `WASMTIME_VERSION`, `Cargo.lock` | fuel accounting is version specific, so a bot can run out of fuel on a different tick |
 | ABI version | `ibc_abi::ABI_VERSION` | what bots see and can do |
 
 `ibc version --json` prints it for a binary; `cargo xtask patch-id` prints it for a checkout and fails if
@@ -31,8 +31,8 @@ A toolchain bump goes through the same checklist as a patch.
 | ABI, additive (new query, new action, new field at the end) | minor | same unless rules changed | **stays**; document the addition in `docs/ABI.md` with the engine version that introduced it | re-record only if state hashes move |
 | ABI, breaking | major, new season only | - | bumps | re-record |
 | Wasmtime bump | **patch**, even with no other change | same | same | re-record the wasm goldens (fuel counts change) |
-| Stack limiter (`crates/runner/src/stack.rs`): what a frame costs, or the code it adds | **patch**, as a Wasmtime bump | same | same | re-record the wasm goldens (fuel counts change) |
-| Host-call fees (`FUEL_*` in `crates/abi`) or how the runner charges them | **patch**, as a Wasmtime bump | same | same | re-record the wasm goldens if a golden bot pays the fee |
+| Stack limiter (`platform/runner/src/stack.rs`): what a frame costs, or the code it adds | **patch**, as a Wasmtime bump | same | same | re-record the wasm goldens (fuel counts change) |
+| Host-call fees (`FUEL_*` in `game/abi`) or how the runner charges them | **patch**, as a Wasmtime bump | same | same | re-record the wasm goldens if a golden bot pays the fee |
 | Toolchain bump | patch if any golden moves, otherwise none | same | same | verify; re-record if they move |
 | Engine refactor with identical state hashes, CLI, worker, coordinator, viewer, docs | none required | same | same | must verify unchanged |
 
@@ -77,7 +77,7 @@ pinned modules as long as freshly built bots still behave identically, and rewri
 
 1. Make the change. `cargo xtask golden verify` now fails and shows where the matches diverge. Check that
    this is the divergence you expect (a balance change should not move tick 0; a refactor should move nothing).
-2. `cargo xtask golden record`, and regenerate the viewer fixture named in `crates/engine-wasm/tests/fixture.rs`.
+2. `cargo xtask golden record`, and regenerate the viewer fixture named in `game/engine-wasm/tests/fixture.rs`.
 3. Commit `fixtures/golden` with the change. The PR diff of `native.json` and `wasm.json` shows the old
    and new ruleset hash, scores and final hashes; say in the PR that the goldens moved and why.
 4. A reviewer checks that the goldens moved only in PRs that meant to move them. **Never re-record to make

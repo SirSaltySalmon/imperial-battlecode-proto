@@ -1,20 +1,19 @@
-//! Wasm exception handling with the shooter: the modules the coordinator's upload check is tested with
-//! (fixtures/exceptions, crates/coordinator/src/wasmcheck.rs) are the ones the runner runs, so the two agree
-//! on what a bot may use. A bot that throws and catches keeps playing and moving; the legacy encoding is
-//! refused. Moved from `ibc-runner`'s tests, which play a test game now (`ibc-testgame`) with copies of these
-//! modules; the shooter is tested here, where it meets the platform.
+//! Wasm exception handling with the shooter: a bot that throws and catches keeps playing and moving; the
+//! legacy encoding is refused. The modules (fixtures/exceptions) are the ones the platform's tests give the
+//! runner and the coordinator's upload check (platform/runner/tests/fixtures), with the shooter's imports.
+//! Moved from `ibc-runner`'s tests, which play a test game now (`ibc-testgame`); the shooter is tested here,
+//! where it meets the platform.
 
-use ibc_engine::{Match, Ruleset};
 use ibc_replay::Record;
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput};
+use the_game::{Match, Ruleset};
 
 const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 const TICKS: u32 = 40;
 
-/// Throws and catches across calls every turn (see the file). The coordinator's upload check accepts the
-/// same module (crates/coordinator/src/wasmcheck.rs).
+/// Throws and catches across calls every turn (see the file).
 const THROWER: &str = include_str!("../../../fixtures/exceptions/thrower.wat");
-/// The legacy `try`/`catch` encoding, refused here and by the coordinator.
+/// The legacy `try`/`catch` encoding, refused here.
 const LEGACY: &str = include_str!("../../../fixtures/exceptions/legacy.wat");
 
 const IDLE: &str = r#"(module

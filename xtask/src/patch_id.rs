@@ -54,25 +54,25 @@ fn quoted_after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
 
 /// The Wasmtime version, checked for agreement between constant, manifest pin and lockfile.
 pub fn wasmtime_version(root: &Path) -> Result<String> {
-    let lib = util::read_text(&root.join("crates/runner/src/lib.rs"))?;
-    let manifest = util::read_text(&root.join("crates/runner/Cargo.toml"))?;
+    let lib = util::read_text(&root.join("platform/runner/src/lib.rs"))?;
+    let manifest = util::read_text(&root.join("platform/runner/Cargo.toml"))?;
     let lock = util::read_text(&root.join("Cargo.lock"))?;
     wasmtime_version_from(&lib, &manifest, &lock)
 }
 
 fn wasmtime_version_from(lib: &str, manifest: &str, lock: &str) -> Result<String> {
     let constant = quoted_after(lib, "const WASMTIME_VERSION")
-        .ok_or("crates/runner/src/lib.rs: WASMTIME_VERSION constant not found")?;
+        .ok_or("platform/runner/src/lib.rs: WASMTIME_VERSION constant not found")?;
     let pin = manifest
         .lines()
         .find(|l| {
             l.trim_start().starts_with("wasmtime ") || l.trim_start().starts_with("wasmtime=")
         })
         .and_then(|l| quoted_after(l, "version").or_else(|| quoted_after(l, "=")))
-        .ok_or("crates/runner/Cargo.toml: wasmtime dependency not found")?;
+        .ok_or("platform/runner/Cargo.toml: wasmtime dependency not found")?;
     let Some(pinned) = pin.strip_prefix('=') else {
         return Err(format!(
-            "crates/runner/Cargo.toml: wasmtime must be pinned exactly (\"={constant}\"), found \"{pin}\""
+            "platform/runner/Cargo.toml: wasmtime must be pinned exactly (\"={constant}\"), found \"{pin}\""
         ));
     };
     let locked = lock
@@ -83,7 +83,7 @@ fn wasmtime_version_from(lib: &str, manifest: &str, lock: &str) -> Result<String
         .ok_or("Cargo.lock: package wasmtime not found")?;
     if constant != pinned || constant != locked {
         return Err(format!(
-            "Wasmtime version disagrees: WASMTIME_VERSION says {constant}, crates/runner/Cargo.toml pins \
+            "Wasmtime version disagrees: WASMTIME_VERSION says {constant}, platform/runner/Cargo.toml pins \
              {pinned}, Cargo.lock has {locked}. Fuel counts depend on the exact version; bump all three together."
         ));
     }

@@ -1,7 +1,7 @@
 # Combat (v0)
 
 How guns work, exactly. `docs/RULES.md` has the overview; this page has the formulas the engine uses
-(`crates/engine/src/combat/`), the weapon values and what they add up to. All numbers come from
+(`game/engine/src/combat/`), the weapon values and what they add up to. All numbers come from
 `rules/weapons.toml`, which bots read at runtime through `T_WEAPON`. Nothing in gunplay is random.
 
 Units: 1024 per tile, 65536 angle units per turn, time in ticks. All arithmetic is integer; `/` rounds
@@ -244,7 +244,7 @@ Roles:
 
 ## Time to kill
 
-Measured by `crates/engine/tests/combat_ttk.rs` in the engine, not computed: ticks from the first `A_FIRE`
+Measured by `game/engine/tests/combat_ttk.rs` in the engine, not computed: ticks from the first `A_FIRE`
 until a stationary target dies. The shooter stands, pulls whenever the weapon is ready and the pellets nearest
 the aim would still land on the target, and reloads when empty. "After running" means it strafed across the
 line of fire at the weapon's top speed for eight ticks just before the first pull, so that pull starts up

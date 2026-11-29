@@ -1,18 +1,18 @@
 //! Packs the participant kit into the `ibc` binary: the platform's workspace templates (`templates/`) and
-//! the game's files, which `src/game/participant_kit_files.rs` lists (its SDKs, maps, docs, rules and bot
-//! templates). `ibc init` and `ibc new` write these out, so a workspace always matches the engine and ABI
-//! of the binary that made it.
+//! the game's files, which the game module lists in `game/cli/participant_kit_files.rs` (its SDKs, maps,
+//! docs, rules and bot templates). `ibc init` and `ibc new` write these out, so a workspace always matches
+//! the engine and ABI of the binary that made it.
 //!
 //! Emits `$OUT_DIR/kit_files.rs`: `static FILES: &[(&str, &str)]`, sorted by path (relative to the repo
 //! root, `/`-separated), each file pulled in with `include_str!`.
 
 use std::path::{Path, PathBuf};
 
-include!("src/game/participant_kit_files.rs");
+include!("../../game/cli/participant_kit_files.rs");
 
 /// (directory relative to the repo root, file pattern). A pattern is `*.ext` (files directly in the
 /// directory), `**/*.ext` (also in subdirectories), `**` (every file below) or an exact file name.
-const PLATFORM_KIT: &[(&str, &str)] = &[("crates/cli/templates", "**")];
+const PLATFORM_KIT: &[(&str, &str)] = &[("apps/cli/templates", "**")];
 
 fn matches(pattern: &str, name: &str) -> bool {
     if pattern == "**" {
@@ -65,5 +65,5 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("kit_files.rs");
     std::fs::write(out, src).unwrap();
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=src/game/participant_kit_files.rs");
+    println!("cargo:rerun-if-changed=../../game/cli/participant_kit_files.rs");
 }

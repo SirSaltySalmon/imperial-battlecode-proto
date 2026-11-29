@@ -23,6 +23,6 @@ wasm-encoder = "0.263"
 
 [dev-dependencies]
 # The tests play a game of their own, so the platform's tests need no real game. The shooter's host calls
-# through this runner are tested where the two meet, in ibc-cli's tests/shooter_*.rs.
+# through this runner are tested where the two meet, in ibc-cli's game/cli/tests/shooter_*.rs.
 ibc-testgame = { workspace = true }
 wat = "1"

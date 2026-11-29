@@ -216,7 +216,7 @@ pub fn post(dir: Option<&Path>, path: &str, query: &str, body: &[u8]) -> Respons
 }
 
 fn lint_response(text: &str, name: Option<&str>) -> Response {
-    let issues = lint(text, name, &ibc_engine::Ruleset::builtin());
+    let issues = lint(text, name, &the_game::Ruleset::builtin());
     let errors = issues.iter().filter(|i| i.severity == Severity::Error).count();
     let list: Vec<_> = issues
         .iter()
@@ -229,7 +229,7 @@ fn lint_response(text: &str, name: Option<&str>) -> Response {
 }
 
 fn save(dir: &Path, name: &str, text: &str, overwrite: bool) -> Response {
-    if let Err(e) = ibc_engine::Map::parse(text) {
+    if let Err(e) = the_game::Map::parse(text) {
         return error("422 Unprocessable Entity", "engine_parse", &format!("the engine rejects this map: {e}"));
     }
     let target = match existing_inside(dir, name) {

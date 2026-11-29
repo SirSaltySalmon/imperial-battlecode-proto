@@ -5,7 +5,7 @@
 //! round runs to its clock, and all ten units use their whole budget on all 2,305 ticks of the 18 rounds.
 //! (Only a match whose every round is planted at the last moment is longer: 3,745 ticks.)
 //!
-//! Fuel is per unit and per tick (`crates/runner/src/vm.rs`). A unit that reaches the end of its budget is
+//! Fuel is per unit and per tick (`platform/runner/src/vm.rs`). A unit that reaches the end of its budget is
 //! suspended where it is and resumes there on its next tick; unused fuel is lost. The burner yields before
 //! that happens rather than letting the meter stop it, so a strategy wrapped in it never loses a turn.
 //!
@@ -309,7 +309,7 @@ mod wasi {
     }
 }
 
-/// Most iovecs the runner honours per `fd_write` (`MAX_IOVS` in `crates/runner/src/wasi.rs`).
+/// Most iovecs the runner honours per `fd_write` (`MAX_IOVS` in `platform/runner/src/wasi.rs`).
 const MAX_IOVS: usize = 64;
 
 /// `fd_write` of the most iovecs the runner honours, one byte each (`FUEL_IOV` = 5 each). Like `Logs`, the
@@ -331,7 +331,7 @@ impl Kernel for Prints {
     }
 }
 
-/// Most bytes the runner fills per `random_get` (`MAX_RANDOM` in `crates/runner/src/wasi.rs`).
+/// Most bytes the runner fills per `random_get` (`MAX_RANDOM` in `platform/runner/src/wasi.rs`).
 const MAX_RANDOM: usize = 4096;
 
 /// `random_get` of the most bytes the runner fills per call (`FUEL_RANDOM` = 2 per 8 bytes).

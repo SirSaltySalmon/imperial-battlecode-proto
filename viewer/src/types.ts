@@ -1,5 +1,5 @@
-// Shapes and ids the viewer reads. Ids mirror `crates/abi/src/lib.rs`; the frame shape mirrors
-// `frame_json` in `crates/engine/src/host.rs`; `Header` mirrors `crates/replay/src/lib.rs`.
+// Shapes and ids the viewer reads. Ids mirror `game/abi/src/lib.rs`; the frame shape mirrors
+// `frame_json` in `game/engine/src/host.rs`; `Header` mirrors `platform/replay/src/lib.rs`.
 
 /** Fixed-point units per tile. */
 export const TILE = 1024;
@@ -168,7 +168,7 @@ export interface EventFrame {
 }
 
 /**
- * What a unit carries, added to frames by `crates/engine-wasm/src/view.rs` (so absent from the frames `ibc play`
+ * What a unit carries, added to frames by `game/engine-wasm/src/view.rs` (so absent from the frames `ibc play`
  * sends). Indexed like the abilities and weapon slots of the rules: slot 0 primary / signature, slot 1 sidearm /
  * bought.
  */

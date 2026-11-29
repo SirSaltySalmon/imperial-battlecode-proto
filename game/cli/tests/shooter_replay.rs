@@ -5,8 +5,8 @@
 //! state. Moved from `ibc-replay`'s tests, which record a test game now (`ibc-testgame`); the shooter is
 //! tested here, where it meets the platform.
 
-use ibc_engine::{Input, Map, Match, Ruleset};
 use ibc_replay::*;
+use the_game::{Input, Map, Match, Ruleset};
 
 const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 
@@ -31,13 +31,13 @@ fn header() -> Header {
         memory_multiplier: 1.0,
     };
     Header {
-        engine_version: ibc_engine::ENGINE_VERSION.into(),
+        engine_version: the_game::ENGINE_VERSION.into(),
         ruleset_hash: hash_hex(Ruleset::builtin().hash()),
         scenario_hash: hash_hex(Map::parse(MAP).unwrap().hash()),
         scenario: MAP.into(),
         seed: 7,
         wasmtime_version: String::new(),
-        abi_version: ibc_engine::abi::ABI_VERSION,
+        abi_version: the_game::abi::ABI_VERSION,
         bots: [bot("a"), bot("b")],
         result: MatchResult {
             winner: None,
@@ -53,29 +53,24 @@ fn header() -> Header {
 
 /// Drive a match with scripted inputs (no bots) and record it.
 fn record(ticks: u32) -> Replay {
-    use ibc_engine::abi::Host;
+    use the_game::abi::Host;
     let mut m = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
     let mut w = ReplayWriter::new(header());
     for t in 0..ticks {
         for unit in m.turn_order() {
             m.act(
                 unit,
-                ibc_engine::abi::A_MOVE,
+                the_game::abi::A_MOVE,
                 ((t * 997 + unit * 13) % 65536) as i32,
                 200,
                 0,
             );
             if t % 5 == 0 {
-                m.mem_write(
-                    unit,
-                    ibc_engine::abi::MEM_TEAM,
-                    unit,
-                    &[t as u8, unit as u8],
-                );
+                m.mem_write(unit, the_game::abi::MEM_TEAM, unit, &[t as u8, unit as u8]);
             }
             m.debug_draw(
                 unit,
-                ibc_engine::abi::DEBUG_LINE,
+                the_game::abi::DEBUG_LINE,
                 0,
                 0,
                 t as i32,
@@ -160,7 +155,7 @@ fn an_input_the_game_would_not_have_recorded_fails_verification() {
     // Privacy is the game's to say: a memory write marked public would survive redaction.
     let mut write = Input::MemWrite {
         unit: 0,
-        scope: ibc_engine::abi::MEM_TEAM,
+        scope: the_game::abi::MEM_TEAM,
         off: 0,
         data: vec![1],
     }
@@ -178,12 +173,12 @@ fn records_do_not_change_state_hashes() {
     }
     verify(&bare).unwrap();
     // Debug drawings in the engine are not state either.
-    use ibc_engine::abi::Host;
+    use the_game::abi::Host;
     let mut a = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
     let mut b = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
     for _ in 0..30 {
         for unit in a.turn_order() {
-            a.debug_draw(unit, ibc_engine::abi::DEBUG_DOT, 5, 6, 7, 8, 0x00ff00);
+            a.debug_draw(unit, the_game::abi::DEBUG_DOT, 5, 6, 7, 8, 0x00ff00);
         }
         assert_eq!(a.state_hashes(), b.state_hashes());
         a.step();
@@ -285,7 +280,7 @@ fn records_json_lists_only_kept_teams() {
         (
             5,
             &serde_json::json!(10),
-            &serde_json::json!(ibc_engine::abi::MEM_TEAM)
+            &serde_json::json!(the_game::abi::MEM_TEAM)
         )
     );
     assert!(
@@ -313,7 +308,7 @@ fn records_json_lists_only_kept_teams() {
 
 #[test]
 fn refused_calls_leave_no_input_and_writes_are_kept_once_per_team_and_scope() {
-    use ibc_engine::abi::*;
+    use the_game::abi::*;
     let mut m = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
     let team_b = m.unit_count() / 2;
     // The draft tick: moves and team memory are refused, and so is a bad scope or range.
@@ -354,12 +349,12 @@ fn refused_calls_leave_no_input_and_writes_are_kept_once_per_team_and_scope() {
     while !m.world.in_action() {
         m.step();
     }
-    for i in 0..ibc_engine::MAX_ACTS {
+    for i in 0..the_game::MAX_ACTS {
         assert_eq!(m.act(0, A_MOVE, i as i32, 100, 0), OK);
     }
     assert_eq!(m.act(0, A_FACE, 0, 0, 0), ERR_NOT_ALLOWED);
     assert_eq!(m.act(2, A_FACE, 0, 0, 0), OK, "the cap is per unit");
-    assert_eq!(m.take_inputs().len(), ibc_engine::MAX_ACTS as usize + 1);
+    assert_eq!(m.take_inputs().len(), the_game::MAX_ACTS as usize + 1);
     m.step();
     assert_eq!(m.act(0, A_FACE, 0, 0, 0), OK, "and per tick");
 }

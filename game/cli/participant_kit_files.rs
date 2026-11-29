@@ -8,8 +8,8 @@ const GAME_KIT: &[(&str, &str)] = &[
     ("sdk/rust", "Cargo.toml"),
     ("sdk/rust", "README.md"),
     ("sdk/rust/src", "**/*.rs"),
-    ("crates/abi", "Cargo.toml"),
-    ("crates/abi/src", "**/*.rs"),
+    ("game/abi", "Cargo.toml"),
+    ("game/abi/src", "**/*.rs"),
     ("sdk/cpp", "*.h"),
     ("sdk/cpp", "README.md"),
     ("maps", "*.ibcmap"),
@@ -20,5 +20,5 @@ const GAME_KIT: &[(&str, &str)] = &[
     ("rules", "*.toml"),
     ("bots/rusher/src", "*.rs"),
     ("bots/cpp-starter/src", "*.cpp"),
-    ("crates/cli/src/game/templates", "**"),
+    ("game/cli/templates", "**"),
 ];

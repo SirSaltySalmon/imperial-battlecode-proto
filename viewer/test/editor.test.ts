@@ -99,7 +99,7 @@ describe("painting and undo", () => {
 });
 
 describe("whole-map edits match ibc-maptool", () => {
-  // The same grids as the tests in crates/maptool/src/transform.rs.
+  // The same grids as the tests in game/maptool/src/transform.rs.
   const m = doc(["#a.", "..1", "d.o", "###"]);
 
   it("rotates and flips", () => {

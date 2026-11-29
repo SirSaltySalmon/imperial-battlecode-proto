@@ -12,10 +12,10 @@
 use super::input::{act_name, code_name, Act, Controller, Input};
 use super::state::{self, TeamView};
 use ibc_abi::*;
-use ibc_engine::Match;
 use serde_json::{json, Value};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use the_game::Match;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

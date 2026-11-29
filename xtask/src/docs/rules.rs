@@ -327,7 +327,7 @@ fn notes(path: &str, text: &str) -> String {
 pub fn render(i: &Inputs) -> Result<String> {
     let r = i.ruleset;
     let mut out =
-        md::banner("`rules/*.toml` (through `ibc_engine::Ruleset`) and `crates/abi/src/lib.rs`");
+        md::banner("`rules/*.toml` (through `ibc_engine::Ruleset`) and `game/abi/src/lib.rs`");
     out += "# Ruleset reference\n\n";
     out += &format!(
         "Ruleset hash `{}`. Every value as the engine loads it, defaults and clamps applied. Bots read the same \

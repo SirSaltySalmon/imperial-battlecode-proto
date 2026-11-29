@@ -33,7 +33,7 @@ pub struct InitArgs {
 
 const STARTER: &str = "starter";
 /// The platform's workspace templates (the game's are in its kit).
-const TEMPLATES: &str = "crates/cli/templates/workspace";
+const TEMPLATES: &str = "apps/cli/templates/workspace";
 
 /// Write `content` unless the file already holds it (keeps mtimes, and with them cargo's cache, quiet).
 fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
@@ -278,14 +278,25 @@ pub(crate) mod tests {
             config.contains(&format!("map = \"maps/{map}\""))
                 && config.contains("opponent = \"bots/starter\"")
         );
-        // Nothing the workspace builds from points back into the repo.
+        // Nothing the workspace builds from points back into the repo: every path dependency is a crate of
+        // the workspace.
+        let mut deps = 0;
         for manifest in written.iter().filter(|p| p.ends_with("Cargo.toml")) {
             let text = read(&root.join(manifest));
-            assert!(
-                !text.contains("crates/") && !text.contains("../../sdk"),
-                "{manifest}: {text}"
-            );
+            let dir = root.join(manifest).parent().unwrap().to_path_buf();
+            for dep in text
+                .split("path = \"")
+                .skip(1)
+                .filter_map(|s| s.split('"').next())
+            {
+                assert!(
+                    dir.join(dep).join("Cargo.toml").is_file(),
+                    "{manifest}: {dep}"
+                );
+                deps += 1;
+            }
         }
+        assert!(deps > 0, "no manifest has a path dependency");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

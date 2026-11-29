@@ -14,7 +14,7 @@ use ibc_engine::fixed::{self, V2};
 use ibc_engine::Ruleset;
 
 /// Point blank (shotgun), fighting distance, mid range, rifle against marksman, long range.
-/// `crates/combatviz/src/ttk.rs` plays the same duels and checks it keeps the same list.
+/// `game/combatviz/src/ttk.rs` plays the same duels and checks it keeps the same list.
 const DISTANCES: [i32; 5] = [2, 5, 10, 15, 20];
 /// A duel that has not ended by now is reported as no kill.
 const CAP: i32 = 100;

@@ -7,9 +7,9 @@
 
 use super::input::read;
 use ibc_abi::*;
-use ibc_engine::world::{World, CHARGE_PLANTED};
-use ibc_engine::Match;
 use serde_json::{json, Value};
+use the_game::world::{World, CHARGE_PLANTED};
+use the_game::Match;
 
 /// What `team` knows after the latest tick: the fogged frame, and each of its units and match records as
 /// that unit's bot reads them. Kept for every unit so the player can switch units between ticks.
@@ -178,9 +178,9 @@ fn match_json(m: &MatchInfo) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibc_engine::{Map, Ruleset};
+    use the_game::{Map, Ruleset};
 
-    const MAP: &str = include_str!("../../../../../maps/crossfire.ibcmap");
+    const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 
     #[test]
     fn hides_unseen_enemies_and_enemy_secrets() {

@@ -11,8 +11,8 @@ it, marked public or private, and a reader re-simulates it with a game that impl
 (`ibc_replay::verify::<G>`). What the shooter puts in those bytes is under [The shooter's
 inputs](#the-shooters-inputs).
 
-Code: `crates/replay` (format, verification, redaction), `crates/runner` (recording), `crates/engine/src/game.rs`
-(the shooter's inputs and rules sources), `crates/engine-wasm` (the viewer's loader).
+Code: `platform/replay` (format, verification, redaction), `platform/runner` (recording), `game/engine/src/game.rs`
+(the shooter's inputs and rules sources), `game/engine-wasm` (the viewer's loader).
 
 ## What is public and what is private
 

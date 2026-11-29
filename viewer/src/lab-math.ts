@@ -1,4 +1,4 @@
-// Integer fan, startup and falloff, matching `crates/engine/src/combat`. Drawing colours come from theme.ts, not from here.
+// Integer fan, startup and falloff, matching `game/engine/src/combat`. Drawing colours come from theme.ts, not from here.
 
 import type { Frame } from "./types";
 import type { ViewRules } from "./vision";

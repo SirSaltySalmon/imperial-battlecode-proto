@@ -19,13 +19,13 @@ pub const MAP_EXT: &str = "ibcmap";
 pub const GUIDE: &str = "docs/PARTICIPANTS.md";
 /// The SDK's crate names (with `-` read as `_`): no bot may take one.
 pub const SDK_CRATES: &[&str] = &["ibc", "ibc_abi"];
-const TEMPLATES: &str = "crates/cli/src/game/templates";
+const TEMPLATES: &str = "game/cli/templates";
 
 /// Text replacements applied to a file on its way into a workspace. Each one must apply (a test checks),
 /// so a moved line in the source shows up as a failing test rather than a broken kit.
 const FIXUPS: &[(&str, &str, &str)] = &[
     // The SDK crate depends on the ABI crate by path; in a workspace it sits next to it.
-    ("sdk/rust/Cargo.toml", "\"../../crates/abi\"", "\"../abi\""),
+    ("sdk/rust/Cargo.toml", "\"../../game/abi\"", "\"../abi\""),
     // Quickstarts written for the repo layout.
     (
         "sdk/rust/README.md",
@@ -34,7 +34,7 @@ const FIXUPS: &[(&str, &str, &str)] = &[
     ),
     (
         "docs/ABI.md",
-        "(../crates/abi/src/lib.rs)",
+        "(../game/abi/src/lib.rs)",
         "(../.ibc/sdk/abi/src/lib.rs)",
     ),
 ];
@@ -57,7 +57,7 @@ fn standalone_abi_manifest() -> String {
         .expect("sdk/rust/Cargo.toml states its edition")
         .to_string();
     let mut out = String::new();
-    for line in file("crates/abi/Cargo.toml").lines() {
+    for line in file("game/abi/Cargo.toml").lines() {
         let line = match line.split_once(".workspace = true") {
             Some(("version", _)) => format!("version = \"{}\"", env!("CARGO_PKG_VERSION")),
             Some(("license", _)) => format!("license = \"{}\"", env!("CARGO_PKG_LICENSE")),
@@ -85,7 +85,7 @@ pub fn sdk_files() -> Vec<KitFile> {
             content: fixed(&format!("sdk/rust/{rel}")),
         });
     }
-    for (rel, content) in under("crates/abi").filter(|(r, _)| r.starts_with("src/")) {
+    for (rel, content) in under("game/abi").filter(|(r, _)| r.starts_with("src/")) {
         out.push(KitFile {
             path: format!("{SDK_DIR}/abi/{rel}"),
             content: content.to_string(),
@@ -226,7 +226,7 @@ mod tests {
         let files = sdk_files();
         let manifest = |p: &str| &files.iter().find(|f| f.path == p).unwrap().content;
         let sdk = manifest(".ibc/sdk/rust/Cargo.toml");
-        assert!(sdk.contains("path = \"../abi\"") && !sdk.contains("crates/abi"));
+        assert!(sdk.contains("path = \"../abi\"") && !sdk.contains("game/abi"));
         let abi = manifest(".ibc/sdk/abi/Cargo.toml");
         let parsed: toml::Table = toml::from_str(abi).expect("vendored abi manifest parses");
         assert!(!abi.contains("workspace = true"), "{abi}");

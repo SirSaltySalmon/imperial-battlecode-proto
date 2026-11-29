@@ -193,7 +193,7 @@ The map editor, the combat lab and `ibc play` stay desktop tools.
 ## 7. What the platform has to provide
 
 - **Rating history.** `rating_events` is already the history every rating is folded from
-  (`crates/coordinator/src/db/ratings.rs`), so the graph needs an endpoint, not new storage.
+  (`platform/coordinator/src/db/ratings.rs`), so the graph needs an endpoint, not new storage.
 - **Per-round digest in the summary.** A few numbers per round: winner, attackers, reason, kills by team,
   whether and where the charge was planted, the highlight and its unit. `Summary.game` is the free-form place for
   it. The worker writes it once when the game ends.

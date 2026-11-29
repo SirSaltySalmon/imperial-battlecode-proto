@@ -19,13 +19,13 @@ use super::participant_kit::DEFAULT_MAP;
 use crate::job::{self, BotInput};
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, ValueEnum};
-use ibc_engine::{Map, Match, Ruleset};
 use ibc_runner::{BotSpec, MatchConfig};
 use serde_json::{json, Value};
 use session::{Mode, Seat, Session};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use the_game::{Map, Match, Ruleset};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -239,7 +239,7 @@ fn setup_json(rules: &Ruleset, map_text: &str, mode: Mode, seat: Seat, names: [&
     let c = &rules.core;
     json!({
         "map_text": map_text,
-        "rules": serde_json::from_str::<Value>(&ibc_engine::rules_json(rules)).unwrap_or(Value::Null),
+        "rules": serde_json::from_str::<Value>(&the_game::rules_json(rules)).unwrap_or(Value::Null),
         "mode": mode.name(),
         "tps": mode.tps(),
         "team": seat.team,

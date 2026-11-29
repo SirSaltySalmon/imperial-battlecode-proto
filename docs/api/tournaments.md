@@ -1,8 +1,8 @@
 # Tournaments API
 
 Organisers run a tournament by hand: create a draft, lock it, start it, reveal its maps. Nothing schedules
-one automatically. Code: `crates/coordinator/src/api/tournaments.rs` and
-`crates/coordinator/src/db/tournaments/`, bracket logic in `crates/rating/src/bracket.rs` (pure, tested on
+one automatically. Code: `platform/coordinator/src/api/tournaments.rs` and
+`platform/coordinator/src/db/tournaments/`, bracket logic in `platform/rating/src/bracket.rs` (pure, tested on
 its own).
 
 Where games are played without maps (the coordinator's `scenarios = none`, `docs/JOBS.md`), a tournament

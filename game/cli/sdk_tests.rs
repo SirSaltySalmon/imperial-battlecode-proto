@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const RUST_ABI: &str = include_str!("../../../abi/src/lib.rs");
-const CPP_ABI: &str = include_str!("../../../../sdk/cpp/ibc_abi.h");
+const RUST_ABI: &str = include_str!("../abi/src/lib.rs");
+const CPP_ABI: &str = include_str!("../../sdk/cpp/ibc_abi.h");
 
 /// (type, value) with the value normalised: integers and `a << b` are evaluated, anything else is kept as text.
 fn value(rhs: &str) -> String {
@@ -160,13 +160,13 @@ fn abi_header_constants_match_the_rust_crate() {
         assert_eq!(
             cpp.get(name),
             Some(want),
-            "sdk/cpp/ibc_abi.h: {name} is missing or differs from crates/abi"
+            "sdk/cpp/ibc_abi.h: {name} is missing or differs from game/abi"
         );
     }
     for name in cpp.keys() {
         assert!(
             rust.contains_key(name),
-            "sdk/cpp/ibc_abi.h: {name} does not exist in crates/abi"
+            "sdk/cpp/ibc_abi.h: {name} does not exist in game/abi"
         );
     }
     assert_eq!(cpp["TILE"].1, ibc_abi::TILE.to_string());
@@ -210,7 +210,7 @@ fn abi_header_records_match_the_rust_crate() {
         let (cpp_fields, asserted) = &cpp[name];
         assert_eq!(
             cpp_fields, fields,
-            "sdk/cpp/ibc_abi.h: fields of {name} differ from crates/abi"
+            "sdk/cpp/ibc_abi.h: fields of {name} differ from game/abi"
         );
         assert_eq!(
             real[name.as_str()],

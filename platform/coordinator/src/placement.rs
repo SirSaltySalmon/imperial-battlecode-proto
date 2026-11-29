@@ -1,6 +1,6 @@
 //! The placement task: a team with a new live submission plays its first ranked series back to back, each
 //! as soon as the last one ends, instead of one per scheduler round. Its rating is near its place within
-//! minutes of the upload rather than after an hour of rounds (`crates/rating/README.md`, Placement).
+//! minutes of the upload rather than after an hour of rounds (`platform/rating/README.md`, Placement).
 
 use crate::error::ApiResult;
 use crate::{db, patch, util, App};

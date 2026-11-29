@@ -4,6 +4,8 @@ mod admin;
 mod batch;
 mod build;
 mod embedded;
+/// The game module: the game's part of this CLI, kept with the game (docs/FORKING.md).
+#[path = "../../../game/cli/mod.rs"]
 mod game;
 mod init;
 mod job;

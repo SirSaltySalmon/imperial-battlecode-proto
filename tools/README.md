@@ -1,6 +1,6 @@
 # tools
 
-Thin wrappers around `ibc-bench` (`crates/bench`). They only fix the working directory and a few defaults;
+Thin wrappers around `ibc-bench` (`game/bench`). They only fix the working directory and a few defaults;
 everything real lives in the binary. The workflow they serve is in [`docs/hillclimb.md`](../docs/hillclimb.md).
 
 | Script | What it does |

@@ -7,9 +7,9 @@
 //! it validates a bot's (turn rate, prices, phases, cooldowns).
 
 use ibc_abi::*;
-use ibc_engine::fixed;
 use serde::Deserialize;
 use std::collections::VecDeque;
+use the_game::fixed;
 
 /// One message from the page. Every field is optional; held fields that are left out keep their value.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -278,9 +278,9 @@ pub fn code_name(code: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibc_engine::{Map, Match, Ruleset};
+    use the_game::{Map, Match, Ruleset};
 
-    const MAP: &str = include_str!("../../../../../maps/crossfire.ibcmap");
+    const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 
     fn game() -> Match {
         Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7)

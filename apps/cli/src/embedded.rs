@@ -14,7 +14,7 @@ include!(concat!(env!("OUT_DIR"), "/kit_files.rs"));
 pub fn file(path: &str) -> &'static str {
     match FILES.binary_search_by(|(p, _)| p.cmp(&path)) {
         Ok(i) => FILES[i].1,
-        Err(_) => panic!("{path} is not embedded in this ibc (see crates/cli/build.rs)"),
+        Err(_) => panic!("{path} is not embedded in this ibc (see apps/cli/build.rs)"),
     }
 }
 

@@ -5,7 +5,6 @@ use super::server::{respond, Request, Response, Site};
 use super::session::{Mode, Session};
 use super::{prepare, Setup};
 use ibc_abi::*;
-use ibc_engine::{Input, Match};
 use ibc_replay::Event;
 use ibc_runner::{BotSpec, MatchOutput};
 use serde_json::{json, Value};
@@ -13,8 +12,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use the_game::{Input, Match};
 
-const MAP: &str = include_str!("../../../../../maps/crossfire.ibcmap");
+const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 
 /// Ends its turn immediately, forever.
 const IDLE: &str = r#"(module
@@ -482,7 +482,7 @@ fn a_seat_outside_the_team_is_refused() {
 
 #[test]
 fn a_chosen_kit_replaces_the_bots_draft() {
-    let kit = ibc_engine::Ruleset::builtin().kit_names[2].clone();
+    let kit = the_game::Ruleset::builtin().kit_names[2].clone();
     let p = start_with_kit("kit", Mode::Turn, 0, Some(0), Some(&kit));
     let mut s = p.json("POST", "/step", "");
     while s["view"]["match"]["phase"] == json!(PHASE_DRAFT) {

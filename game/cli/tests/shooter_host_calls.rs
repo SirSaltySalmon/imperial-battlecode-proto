@@ -3,8 +3,8 @@
 //! memory write per team the replay keeps of them. Moved from `ibc-runner`'s tests, which play a test game
 //! now (`ibc-testgame`); the shooter is tested here, where it meets the platform.
 
-use ibc_engine::{Match, Ruleset};
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput};
+use the_game::{Match, Ruleset};
 
 const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 const TICKS: u32 = 40;
@@ -98,8 +98,8 @@ fn memory_calls_check_first_and_the_replay_keeps_one_write_per_team() {
                 unit,
                 private: true,
                 data,
-            } => match ibc_engine::Input::decode(*unit, data) {
-                Ok(ibc_engine::Input::MemWrite {
+            } => match the_game::Input::decode(*unit, data) {
+                Ok(the_game::Input::MemWrite {
                     unit,
                     scope,
                     off,

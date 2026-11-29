@@ -27,7 +27,7 @@ Without a setting the coordinator looks for `web/dist` (or `web/`) beside its bi
 working directory; the same for `viewer`. A folder counts only if it holds an `index.html`. With neither found
 it serves the API alone and says so at start.
 
-Rules of the static serving (`crates/coordinator/src/api/static_files.rs`):
+Rules of the static serving (`platform/coordinator/src/api/static_files.rs`):
 
 - Paths are percent-decoded per segment; `.`, `..`, separators, drive prefixes and NUL are refused, so nothing
   outside the two folders is reachable.

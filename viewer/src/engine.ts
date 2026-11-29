@@ -107,7 +107,7 @@ export class Engine {
 }
 
 /**
- * What the viewer draws with, out of the engine's rules export (`crates/engine-wasm/src/view.rs`): the numbers,
+ * What the viewer draws with, out of the engine's rules export (`game/engine-wasm/src/view.rs`): the numbers,
  * weapon names and weapon ranges of its base, and the blast radius from its `core` table.
  */
 export function viewRules(raw: unknown): Partial<ViewRules> {

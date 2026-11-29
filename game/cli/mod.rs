@@ -1,8 +1,8 @@
-//! The game this `ibc` plays, the shooter, as the rest of the CLI sees it. Everything that knows the shooter
-//! is under this directory, and the rest of the CLI reaches it only through what this file declares: the
-//! game itself (`TheGame`, driven through `ibc_game::Game`), its own commands, the routes it adds to
-//! `ibc view` and its participant kit. A fork for another game points `TheGame` at its own game, provides
-//! the items below for it and deletes the rest of the directory.
+//! The game this `ibc` plays, the shooter, as the rest of the CLI sees it. This directory is the CLI's game
+//! module: `apps/cli` compiles it in (`#[path]` in its main.rs, the kit list in its build.rs), and reaches it
+//! only through what this file declares: the game itself (`TheGame`, driven through `ibc_game::Game`), its
+//! own commands, the routes it adds to `ibc view` and its participant kit. A fork for another game writes
+//! this file for its own game, with the same items (docs/FORKING.md), and replaces the rest of the directory.
 
 mod editor;
 mod participant_kit;
@@ -16,8 +16,8 @@ pub use participant_kit::{
     GUIDE, MAP_EXT, SDK_CRATES, SDK_DIRS,
 };
 
-/// The game: the one line a fork changes.
-pub type TheGame = ibc_engine::Entry;
+/// The game: `the-game` in the workspace's Cargo.toml.
+pub type TheGame = the_game::Entry;
 
 /// The game's own commands, beside the platform's.
 #[derive(clap::Subcommand)]

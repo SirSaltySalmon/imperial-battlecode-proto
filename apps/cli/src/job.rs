@@ -162,7 +162,7 @@ mod tests {
   (func (export "_start") (loop $l (call $end_turn) (br $l))))"#;
 
     #[test]
-    fn a_job_without_a_map_gets_what_the_game_says_of_no_scenario() {
+    fn a_job_without_a_map_gets_what_its_game_says_of_no_scenario() {
         let dir = crate::init::tests::temp_dir("job");
         let wasm = dir.join("idle.wasm");
         std::fs::write(&wasm, wat::parse_str(IDLE).unwrap()).unwrap();
