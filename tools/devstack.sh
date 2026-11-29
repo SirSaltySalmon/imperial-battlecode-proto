@@ -75,7 +75,7 @@ mkdir -p "$OUT/bin"
 # Run copies, not the target directory's binaries: another build sharing CARGO_TARGET_DIR may replace
 # those while the stack is up.
 log "building ibc, ibc-worker, ibc-coordinator (debug) into $OUT/bin"
-cargo build -q -p ibc-cli -p ibc-worker -p ibc-coordinator &&
+cargo build -q -p ibc-cli -p ibc-worker -p ibc-server &&
   cp "$TARGET_BIN/ibc$EXE" "$TARGET_BIN/ibc-worker$EXE" "$TARGET_BIN/ibc-coordinator$EXE" "$OUT/bin/"
 
 for bot in "${BOTS[@]}"; do

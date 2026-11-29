@@ -8,7 +8,7 @@ produce byte-identical replays.
 Accounts, sessions, teams of users and the credentials team routes accept are in
 [`docs/api/auth.md`](api/auth.md).
 
-## A. `ibc run-batch --jsonl` (implemented in `crates/cli/src/batch.rs`)
+## A. `ibc run-batch --jsonl` (implemented in `apps/cli/src/batch.rs`)
 
 ```
 ibc run-batch --jsonl [--jobs N]        # N parallel matches, default = number of cores

@@ -101,7 +101,7 @@ upload check refuse it ("legacy_exceptions feature required"). What exceptions c
   a trap from `std::terminate` if it leaves a `noexcept` function first.
 
 Nothing C++ has been compiled with `exceptions = true` in this repository yet: the runner's support is
-tested with hand-written wasm (`crates/runner/tests/exceptions.rs`), and the numbers above come from
+tested with hand-written wasm (`platform/runner/tests/exceptions.rs`), and the numbers above come from
 Wasmtime, not from a measured C++ bot. The SDK itself never throws and works either way.
 
 Floating point is allowed (the host canonicalises NaNs) but the SDK does not use it. There is no
@@ -140,7 +140,7 @@ and the bot is paused mid-turn and resumes next tick, one tick late on everythin
 
 ## Keeping the ABI in sync
 
-`ibc_abi.h` mirrors `crates/abi/src/lib.rs`. `cargo test -p ibc-cli` compares every constant, every record
+`ibc_abi.h` mirrors `game/abi/src/lib.rs`. `cargo test -p ibc-cli` compares every constant, every record
 field and every `static_assert(sizeof(...))` against the Rust crate, and compiles `tests/geom_test.cpp`
 (golden checksums from the Rust geometry) when wasi-sdk is present. If the ABI grows, add the new ids and
 fields to the header in the same order.

@@ -1,7 +1,7 @@
 # Reference bots
 
 The pool that balance is measured against (`docs/hillclimb.md`). Every bot here is registered in `ibc-sim`
-(`crates/sim/src/lib.rs`), so `ibc-sim league` and `ibc-bench` can name it, and every Rust bot also builds
+(`game/sim/src/lib.rs`), so `ibc-sim league` and `ibc-bench` can name it, and every Rust bot also builds
 to wasm with `ibc build bots/<name>`.
 
 | Bot | Attack | Defence | Spending | Kits and abilities |
@@ -127,7 +127,7 @@ intervals. Do not act on a difference inside the intervals.
 
 A variant given as a path plays only on the wasm backend (metered, the default and the one to report). It
 is not registered in `ibc-sim` and must not join the default pool; to run one natively for debugging,
-add it to `BOTS` and `make_bot` in `crates/sim/src/lib.rs` and to `crates/sim/Cargo.toml` locally, without
+add it to `BOTS` and `make_bot` in `game/sim/src/lib.rs` and to `game/sim/Cargo.toml` locally, without
 committing that. Check that the slot holds the forced weapon in a replay (`ibc-bench why <replay> --round
 <R> --unit <id>` for a full-buy round, not the pistol round, or the viewer) before trusting a result.
 

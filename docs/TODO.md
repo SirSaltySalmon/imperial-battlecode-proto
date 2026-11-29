@@ -69,7 +69,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   treatment or retire it, and make the bench default to the wasm backend for anything that is reported.
   Decided 2026-11-27: fuel is metered by default (as in Cambridge Battlecode), and unmetered native play is an
   explicit testing option. Fix `holder`'s code.
-  The native sim (`crates/sim`) has no memory cap at all: a bot over `memory_bytes` only fails on wasm.
+  The native sim (`game/sim`) has no memory cap at all: a bot over `memory_bytes` only fails on wasm.
 - [ ] **Pathfinding cost on large maps.** A full distance field on `crossfire` (544 tiles) is roughly one
   100k-fuel tick by estimate, never measured. On 56x40 maps `path_len`/`approach_point` in `sdk/rust/src/nav.rs`
   may exceed even the buy-phase budget. Measure fuel per call with the wasm runner and either budget the search
@@ -124,7 +124,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
 - [x] **C++ bots that use exceptions are rejected.** Done: the runner enables Wasmtime's exception handling
   in the standard (exnref) encoding, with exception objects in a null-collector GC heap (no collection can
   suspend a bot), and the coordinator's upload check accepts the same proposal; both refuse the legacy
-  encoding. `crates/runner/tests/exceptions.rs` shows fuel is exact across throw and catch, also when a turn
+  encoding. `platform/runner/tests/exceptions.rs` shows fuel is exact across throw and catch, also when a turn
   runs out inside a catch handler, and that a throw/catch costs 1 fuel per instruction. Existing modules
   were not affected: the goldens verify unchanged. Left over: never compiled with wasi-sdk. Build a C++ bot
   with `exceptions = true`, check it passes `ibc build`, and measure its module size and fuel per `throw`
@@ -152,12 +152,12 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   timed-out match is killed alone). The one deflate left (level 8) is about a fifth of a match; another
   level changes replay bytes, so that is a patch. Re-measure on the fleet's Linux hosts: WSL2 here was too
   noisy to resolve less than 10%.
-- [ ] **The `unsafe` in the fuel logic.** `crates/runner/src/vm.rs` reaches the store through a raw pointer to
+- [ ] **The `unsafe` in the fuel logic.** `platform/runner/src/vm.rs` reaches the store through a raw pointer to
   re-arm a suspended bot's fuel each turn. Checked against the Wasmtime 51 source on 2026-11-27: no safe API
   can do it. When a fuel slice runs out, Wasmtime refuels and yields without calling the embedder, and runs
   nothing on resume, so neither host calls, call hooks nor epoch callbacks can read or re-arm fuel there. The
   SAFETY argument on `UnitVm::store_mut` now names the three Wasmtime behaviours relied on,
-  `crates/runner/src/vm/tests.rs` pins them turn by turn, and the pin in `crates/runner/Cargo.toml` says to
+  `platform/runner/src/vm/tests.rs` pins them turn by turn, and the pin in `platform/runner/Cargo.toml` says to
   re-check both on a bump. Left over: ask upstream for an out-of-fuel callback with store access (like
   `epoch_deadline_callback`), then drop the `unsafe`.
 - [x] **Bot debug drawings never reach the viewer.** Done in replay format 2 (docs/REPLAY.md). `frame.debug` is empty on re-simulation: `debug_draw`
@@ -172,7 +172,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   and exact repeats from the summary; it still re-simulates wasm replays for first contact, kill distance,
   movement, economy, loadouts and shots by weapon. Was: `ibc-bench` re-simulated every replay to get these.
 - [x] **Stack-overflow depth was architecture-dependent.** Done: the runner counts the stack in the module
-  (`crates/runner/src/stack.rs`, the stack height limiter of Parity's `wasm-instrument`), and a call deeper
+  (`platform/runner/src/stack.rs`, the stack height limiter of Parity's `wasm-instrument`), and a call deeper
   than `stack_limit` units traps the same way on every CPU. Wasmtime's native stack is sized at 64 bytes per
   unit for up to `MAX_STACK_UNITS` (twice the rule), four times the widest x64 frame measured. The reference
   bots need at most 333 units (the squad bots; `rusher` 242, `holder` 249, `utility` 261, bisected on
@@ -180,7 +180,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   `quarry` that stayed identical).
   Was: a bot that recursed until it trapped faulted where the native stack ran out, which depends on
   Cranelift's frame layout for the ISA: on x64 16,368 levels of a thin frame, 3,273 with 16 i64 locals and
-  1,818 with 16 v128 locals (`crates/runner/tests/stack.rs`). Left over: run that test on arm64 when
+  1,818 with 16 v128 locals (`platform/runner/tests/stack.rs`). Left over: run that test on arm64 when
   `determinism.yml` runs (section 4) to confirm the margin there. A frame that Cranelift makes much larger
   than its stack units (many recomputable values kept alive across a call) could still run out of native
   stack first.
@@ -202,7 +202,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   "Debug builds and bot output"): a debug build plays, but at a median 6.9 times the fuel per turn and out of
   fuel on 29% of its turns; an overflow panics, the message lands in the unit log and the unit faults.
   stdout, stderr and `ibc.log` share the unit log in order, the cap truncates with its notice, other fds get
-  `EBADF`: `crates/runner/tests/wasi.rs`, and `crates/cli/tests/debug_build.rs` end to end (skipped without
+  `EBADF`: `platform/runner/tests/wasi.rs`, and `apps/cli/tests/debug_build.rs` end to end (skipped without
   the wasm32-wasip1 target).
 
 ## 3. Job system and platform
@@ -221,7 +221,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   end in exit 0 with no restart. A job granted by a long poll that was open when the drain began is now
   released unstarted; an idle worker still takes up to `--poll-ms` (25 s) to exit.
 - [x] **`--allow-runner-fetch` and side-by-side runner directories have no test.** Done:
-  `crates/worker/tests/runners.rs` (Windows and Linux) covers a side-by-side runner, one naming another
+  `platform/worker/tests/runners.rs` (Windows and Linux) covers a side-by-side runner, one naming another
   patch, no download without the flag or for another platform, a single download then reuse, a wrong hash, a
   fetched binary naming another patch (deleted), and a patch that is not a plain directory name (nothing
   downloaded or written).
@@ -249,7 +249,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   embeds an `ibc.language` section. Was: Harmless while only Rust and C++ exist (both 1x). Before
   Python arrives the server must decide the multiplier itself, not trust the upload.
 - [ ] **SQLite and local disk only.** Fine for one box, and decided (2026-11-27) to stay for the prototype.
-  `crates/coordinator` keeps SQL in `src/db/` and blobs behind a trait for a later Postgres and S3 backend.
+  `platform/coordinator` keeps SQL in `src/db/` and blobs behind a trait for a later Postgres and S3 backend.
   Not needed until a second coordinator or off-box storage is.
 - [x] **Backups and retention.** Done: `ibc-coordinator backup`, `prune-replays`, `deploy/backup.sh` (unit 16),
   per-team submission retention (unit 11). Was: Document and automate copying the SQLite file and blobs. Add a replay
@@ -302,7 +302,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
 
 ## 5. Tests and code health
 
-- [ ] **Flaky test:** `view::tests::serves_the_replay_over_http` in `crates/cli/src/view.rs` failed once under
+- [ ] **Flaky test:** `view::tests::serves_the_replay_over_http` in `apps/cli/src/view.rs` failed once under
   a full parallel run and passed alone.
 - [ ] **CI needs wasi-sdk** for the C++ geometry and starter-build tests; without it they skip silently.
 - [ ] **Formatting and lints are enforced on `xtask` only.** 33 files are not `rustfmt`-clean and there are 14
@@ -310,13 +310,13 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   clean-up commit, add a `rustfmt.toml` (`max_width = 120`, `use_small_heuristics = "Max"` gave the smallest
   diff), then switch CI to `cargo xtask check --strict`.
 - [ ] **`ibc_runner::run_driven` is about 190 lines** (it grew out of `run_match` for `ibc play`).
-- [ ] **`crates/engine-wasm/src/view.rs` serialises rules fields by hand,** so a new rules field must be added
+- [ ] **`game/engine-wasm/src/view.rs` serialises rules fields by hand,** so a new rules field must be added
   there too or the viewer's buy menu will not show it.
 - [ ] **Generated rules page has empty meanings** for `EconRules` and many core fields: they have no doc
   comments in the engine.
 - [ ] **C++ templates and headers from this batch were never compiled** (wasi-sdk not installed).
 - [ ] **Functions over the 80-line guideline:** `drawEffects` in `viewer/src/draw-world.ts`, `ab::analyse`,
-  the Markdown renderers and `dump::why` in `crates/bench`, two in `crates/coordinator`.
+  the Markdown renderers and `dump::why` in `game/bench`, two in `platform/coordinator`.
 - [ ] **`ibc-bench` accepts flags meant for another subcommand** and ignores them.
 - [ ] **`ibc-bench` reads `World` fields directly,** so a rename in `world.rs` breaks its build. Give it a
   stable accessor.
@@ -344,7 +344,7 @@ it on the current ten-map pool before acting; the numbers below predate the new 
   check; jobs carry the language, the replay header the applied multipliers. The coordinator's `--language`
   flag is gone. Left over: real numbers for each row, measured on the reference bots in each language.
 - [x] **Map editor** in the browser: `ibc view --editor` (unit 20).
-- [x] **Handbook generator:** rules pages from `rules/*.toml`, the ABI reference from `crates/abi`, and a
+- [x] **Handbook generator:** rules pages from `rules/*.toml`, the ABI reference from `game/abi`, and a
   single Markdown bundle for AI agents, as Cambridge's "Download for LLM". `cargo xtask docs`, output in
   `docs/generated/`, checked in CI. Left over: serve `llm.md` from the platform as a download.
 - [x] **CLI update check and `ibc.toml` version pinning:** `ibc update` prints the upgrade command, other

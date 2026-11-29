@@ -1,7 +1,7 @@
 //! `cargo xtask check [deps] [fmt] [clippy] [test] [--exclude <package>]... [--strict]`
 //!
-//! What CI runs on every PR. With no step named, all four run in order. `deps` (the platform/game
-//! dependency ratchet, `deps.rs`) goes first: it reads only the manifests, so it fails in seconds.
+//! What CI runs on every PR. With no step named, all four run in order. `deps` (the rule of the
+//! platform/game split, `deps.rs`) goes first: it reads only the manifests, so it fails in seconds.
 //!
 //! `cargo fmt --check` and `clippy -D warnings` are enforced on the packages in `ENFORCED` only: the rest
 //! of the tree predates this check and is neither rustfmt-clean nor warning-free, and cleaning it up

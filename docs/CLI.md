@@ -64,7 +64,8 @@ run.
 
 The commands and files that belong to this game rather than to the platform (`ibc play`, the map editor of
 `ibc view --editor`, the SDKs, maps and docs that `ibc init` writes, the templates of `ibc new`, the game's
-lines of `ibc version`) all come from one directory, `crates/cli/src/game/`, through its `mod.rs`.
+lines of `ibc version`) all come from one directory, `game/cli/`, through its `mod.rs`: the CLI's game module,
+which `apps/cli` compiles in (`docs/FORKING.md` lists what it provides).
 
 ## Debug builds and bot output
 
@@ -109,9 +110,9 @@ progress (the device code prompt, "building…", notes) goes to stderr. The shap
 | any failure | `{error, message, status, retry_after}` |
 
 **Errors.** A failure prints the server's `{error, message}` (on stderr, or as the JSON above). `error` is the
-server's code (`bad_request`, `invalid_wasm`, `quota_exceeded`, `rate_limited`, …) or a local one: `usage`,
-`auth_required`, `network`, `endpoint_missing` (the server is older than this `ibc` and lacks the endpoint),
-`bad_response`, `build_failed`, `error`.
+server's code (`bad_request`, `invalid_wasm`, `quota_exceeded`, `rate_limited`, …), `http_<status>` for an
+answer without one, or a local one: `usage`, `auth_required`, `network`, `bad_response`, `build_failed`,
+`error`.
 
 **Rate limits.** A 429 prints how long to wait (from `Retry-After`, or the body's `retry_after`). Add `--wait` to
 sleep that long and retry once (up to an hour).

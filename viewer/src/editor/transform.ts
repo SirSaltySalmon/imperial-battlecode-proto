@@ -1,5 +1,5 @@
 // Whole-map edits and the symmetry helper. `applyOp` and `mirrorHalf` are ports of `ibc-maptool transform`
-// and `ibc-maptool mirror` (crates/maptool/src/transform.rs) and give the same grids; `partners` is the
+// and `ibc-maptool mirror` (game/maptool/src/transform.rs) and give the same grids; `partners` is the
 // live version of the same mirrors for painting.
 
 import type { MapDoc } from "./doc";

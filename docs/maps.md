@@ -1,6 +1,6 @@
 # Maps
 
-The map pool lives in `maps/*.ibcmap`. `ibc-maptool` (`crates/maptool`) checks, measures, draws and edits
+The map pool lives in `maps/*.ibcmap`. `ibc-maptool` (`game/maptool`) checks, measures, draws and edits
 them. This file is the format reference, the design guidelines with their target numbers, the review
 checklist and the gallery of the current pool.
 

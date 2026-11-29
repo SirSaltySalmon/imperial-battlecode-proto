@@ -57,7 +57,7 @@ export const nameOf = (list: RuleRecord[], id: number, none = "none"): string =>
 export const num = (r: RuleRecord | undefined, field: string): number | undefined =>
   typeof r?.[field] === "number" ? (r[field] as number) : undefined;
 
-/** `EFFECT_*` ids of `crates/abi` (an ability's `effect`, an effect's `kind` in frames). */
+/** `EFFECT_*` ids of `game/abi` (an ability's `effect`, an effect's `kind` in frames). */
 export const EFFECT_NAMES: Record<number, string> = {
   1: "smoke",
   2: "fire",
@@ -72,7 +72,7 @@ export const EFFECT_NAMES: Record<number, string> = {
   11: "concussion",
 };
 
-/** `ITEM_KIND_*` ids of `crates/abi`. */
+/** `ITEM_KIND_*` ids of `game/abi`. */
 export const ITEM_KINDS: Record<number, string> = { 1: "weapon", 2: "armour", 3: "ability charge", 4: "defuse kit" };
 export const ITEM_KIND_WEAPON = 1;
 export const ITEM_KIND_ARMOR = 2;

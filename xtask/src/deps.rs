@@ -1,66 +1,45 @@
 //! `cargo xtask deps`
 //!
-//! The dependency ratchet of the platform/game split. Platform crates (job dispatch, rating, replays, the
-//! bot runner) are meant to serve any bot game, so none of them may depend on a game crate, nor on a
-//! binding crate, which puts one game on the platform and so depends on both. Every workspace member must
-//! appear in `SIDES`; one that does not is an error, so a new crate cannot slip past the check unclassified.
+//! The rule of the platform/game split, by directory. Every workspace member is on the side of the split its
+//! manifest's directory names: `platform/` holds the platform (job dispatch, rating, replays, the bot runner,
+//! the test game), `game/` the game (its engine, bot ABI and the tools built on them), and `apps/` and
+//! `xtask` the binding crates, which put the game on the platform and so may depend on both. A member
+//! anywhere else is an error, so a new crate cannot slip past the check unclassified.
 //!
-//! The check reads the direct path dependencies of the workspace members as the manifests declare them
-//! (`cargo metadata --no-deps`): the workspace's own crates, and the SDK and bots, which are path crates
-//! outside it. An edge from a platform crate to a game or binding crate is a violation, and one to a path
-//! crate on no side of the split is an error until it is classified. Normal and build dependencies are one
-//! kind and dev-dependencies another, because a platform crate whose tests use the game is a lesser problem
-//! than one whose library does, and the two are removed at different times.
-//!
-//! `KNOWN` lists the violations that still exist, exactly: an edge missing from it fails, and so does an
-//! entry whose edge is gone. It may only shrink, and the one change this cannot catch is an entry added
-//! together with its edge, so a line added to `KNOWN` in review is a regression.
+//! Platform crates are meant to serve any bot game, so every path dependency of a platform crate must be a
+//! platform crate: an edge from one to anything outside `platform/` (a game or binding crate, or a path
+//! crate such as the SDK or a bot) fails, whether it is a normal, build or dev dependency. The check reads
+//! the direct dependencies as the manifests declare them (`cargo metadata --no-deps`), so it builds nothing.
 
 use crate::util::{self, Args, Result};
-use std::collections::BTreeSet;
 use std::fmt;
-
-use Side::{Binding, Game, Platform};
-
-/// The side of the split each package is on, by package name. A listed package may be absent from the
-/// workspace (not written yet, or already gone).
-const SIDES: &[(&str, Side)] = &[
-    ("ibc-game", Platform),
-    ("ibc-rating", Platform),
-    ("ibc-replay", Platform),
-    ("ibc-runner", Platform),
-    ("ibc-coordinator", Platform),
-    ("ibc-worker", Platform),
-    // The game the platform's own tests play, so they need no real game.
-    ("ibc-testgame", Platform),
-    ("ibc-engine", Game),
-    ("ibc-abi", Game),
-    ("ibc-engine-wasm", Game),
-    ("ibc-sim", Game),
-    ("ibc-bench", Game),
-    ("ibc-maptool", Game),
-    ("ibc-combatviz", Game),
-    ("ibc-cli", Binding),
-    ("xtask", Binding),
-];
-
-/// The violations that still exist: (platform package, game or binding package, kind). Remove an entry
-/// when its edge goes, or change its kind from normal to dev when only the tests still need the other
-/// crate; never add one.
-const KNOWN: &[(&str, &str, Kind)] = &[("ibc-coordinator", "ibc-engine", Kind::Normal)];
+use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {
     /// Game-agnostic; may depend on other platform crates only.
     Platform,
-    /// This game: the engine, its bot ABI and the tools built on them.
+    /// The game: the engine, its bot ABI and the tools built on them.
     Game,
     /// Joins the two; may depend on both.
     Binding,
 }
 
+impl Side {
+    /// The side of a crate whose directory is `dir`, relative to the workspace root and `/`-separated.
+    fn of(dir: &str) -> Option<Side> {
+        match dir.split('/').next() {
+            Some("platform") => Some(Side::Platform),
+            Some("game") => Some(Side::Game),
+            Some("apps") => Some(Side::Binding),
+            _ if dir == "xtask" => Some(Side::Binding),
+            _ => None,
+        }
+    }
+}
+
 /// What a dependency edge is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     /// `[dependencies]` or `[build-dependencies]`: the crate itself needs the other one.
     Normal,
@@ -77,29 +56,21 @@ impl fmt::Display for Kind {
     }
 }
 
-/// A direct path dependency of a workspace member.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// A workspace member: its package name and its directory, relative to the workspace root.
+#[derive(Debug, PartialEq, Eq)]
+struct Member {
+    name: String,
+    dir: String,
+}
+
+/// A direct path dependency of a workspace member, with the directory of the crate depended on (relative
+/// to the workspace root, or as cargo gives it when it is outside).
+#[derive(Debug, PartialEq, Eq)]
 struct Edge {
     from: String,
     to: String,
+    to_dir: String,
     kind: Kind,
-}
-
-impl Edge {
-    fn new(from: &str, to: &str, kind: Kind) -> Edge {
-        Edge {
-            from: from.to_string(),
-            to: to.to_string(),
-            kind,
-        }
-    }
-
-    fn with_kind(&self, kind: Kind) -> Edge {
-        Edge {
-            kind,
-            ..self.clone()
-        }
-    }
 }
 
 impl fmt::Display for Edge {
@@ -108,10 +79,9 @@ impl fmt::Display for Edge {
     }
 }
 
-/// The workspace members by package name, and their path dependencies.
 struct Workspace {
-    members: Vec<String>,
-    edges: BTreeSet<Edge>,
+    members: Vec<Member>,
+    edges: Vec<Edge>,
 }
 
 fn workspace() -> Result<Workspace> {
@@ -123,29 +93,51 @@ fn workspace() -> Result<Workspace> {
     workspace_from(&meta)
 }
 
+/// `path` relative to `root`, `/`-separated; `path` itself when it is not under `root`.
+fn relative(root: &Path, path: &Path) -> String {
+    match path.strip_prefix(root) {
+        Ok(rel) => rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        Err(_) => path.display().to_string(),
+    }
+}
+
 fn workspace_from(meta: &serde_json::Value) -> Result<Workspace> {
+    let root = Path::new(
+        meta["workspace_root"]
+            .as_str()
+            .ok_or("cargo metadata: no workspace_root")?,
+    );
     let ids = meta["workspace_members"]
         .as_array()
         .ok_or("cargo metadata: no workspace_members")?;
-    let packages: Vec<&serde_json::Value> = meta["packages"]
+    let packages = meta["packages"]
         .as_array()
         .ok_or("cargo metadata: no packages")?
         .iter()
-        .filter(|p| ids.contains(&p["id"]))
-        .collect();
-    let mut members = Vec::new();
-    for p in &packages {
+        .filter(|p| ids.contains(&p["id"]));
+    let (mut members, mut edges) = (Vec::new(), Vec::new());
+    for p in packages {
         let name = p["name"]
             .as_str()
             .ok_or("cargo metadata: a package has no name")?;
-        members.push(name.to_string());
-    }
-    let mut edges = BTreeSet::new();
-    for (p, from) in packages.iter().zip(&members) {
+        let manifest = p["manifest_path"]
+            .as_str()
+            .ok_or_else(|| format!("cargo metadata: {name} has no manifest_path"))?;
+        let dir = Path::new(manifest)
+            .parent()
+            .ok_or_else(|| format!("cargo metadata: {name}: bad manifest_path {manifest:?}"))?;
+        members.push(Member {
+            name: name.to_string(),
+            dir: relative(root, dir),
+        });
         for d in p["dependencies"].as_array().into_iter().flatten() {
-            // Registry and git crates are neither side. `name` is the package's own name even when the
+            // Registry and git crates are on neither side. `name` is the package's own name even when the
             // dependency is renamed.
-            let (Some(to), true) = (d["name"].as_str(), d["path"].is_string()) else {
+            let (Some(to), Some(path)) = (d["name"].as_str(), d["path"].as_str()) else {
                 continue;
             };
             let kind = match d["kind"].as_str() {
@@ -153,88 +145,45 @@ fn workspace_from(meta: &serde_json::Value) -> Result<Workspace> {
                 Some("dev") => Kind::Dev,
                 Some(other) => {
                     return Err(format!(
-                        "cargo metadata: {from} -> {to} has an unknown dependency kind {other:?}"
+                        "cargo metadata: {name} -> {to} has an unknown dependency kind {other:?}"
                     ))
                 }
             };
-            edges.insert(Edge::new(from, to, kind));
+            edges.push(Edge {
+                from: name.to_string(),
+                to: to.to_string(),
+                to_dir: relative(root, Path::new(path)),
+                kind,
+            });
         }
     }
     Ok(Workspace { members, edges })
 }
 
-fn side(sides: &[(&str, Side)], name: &str) -> Option<Side> {
-    sides.iter().find(|(n, _)| *n == name).map(|&(_, s)| s)
-}
-
-/// The edges from platform crates to game or binding crates. Unclassified crates go to `problems`.
-fn violations(
-    ws: &Workspace,
-    sides: &[(&str, Side)],
-    problems: &mut Vec<String>,
-) -> BTreeSet<Edge> {
-    for m in ws.members.iter().filter(|m| side(sides, m).is_none()) {
+/// Every break of the rule, one message each: members in no side's directory, and path dependencies of
+/// platform crates on crates outside `platform/`.
+fn problems(ws: &Workspace) -> Vec<String> {
+    let mut problems = Vec::new();
+    for m in ws.members.iter().filter(|m| Side::of(&m.dir).is_none()) {
         problems.push(format!(
-            "workspace member {m} is on no side of the split: classify this crate in SIDES"
+            "workspace member {} is in {}/, on no side of the split: put it under platform/, game/ or apps/",
+            m.name, m.dir
         ));
     }
-    let mut found = BTreeSet::new();
-    for e in ws
-        .edges
-        .iter()
-        .filter(|e| side(sides, &e.from) == Some(Platform))
-    {
-        match side(sides, &e.to) {
-            Some(Platform) => {}
-            Some(Game | Binding) => {
-                found.insert(e.clone());
-            }
-            // An unclassified member is reported above, once.
-            None if ws.members.contains(&e.to) => {}
-            None => problems.push(format!(
-                "{e}: {} is a path crate outside the workspace on no side of the split: classify it in SIDES",
-                e.to
-            )),
+    let platform = |name: &str| {
+        ws.members
+            .iter()
+            .any(|m| m.name == name && Side::of(&m.dir) == Some(Side::Platform))
+    };
+    for e in ws.edges.iter().filter(|e| platform(&e.from)) {
+        if Side::of(&e.to_dir) != Some(Side::Platform) {
+            problems.push(format!(
+                "{e}: {} is in {}/, and a platform crate may depend on crates under platform/ only",
+                e.to, e.to_dir
+            ));
         }
     }
-    found
-}
-
-/// Compare the workspace with the tables. Ok holds the known violations that remain, sorted; Err holds
-/// every problem found, one message each.
-fn ratchet(
-    ws: &Workspace,
-    sides: &[(&str, Side)],
-    known: &[(&str, &str, Kind)],
-) -> std::result::Result<Vec<Edge>, Vec<String>> {
-    let mut problems = Vec::new();
-    let found = violations(ws, sides, &mut problems);
-    let listed: BTreeSet<Edge> = known.iter().map(|&(f, t, k)| Edge::new(f, t, k)).collect();
-    // A normal edge that became a dev edge is progress: one message, which says to change the entry.
-    let downgraded = |e: &Edge| {
-        let (normal, dev) = (e.with_kind(Kind::Normal), e.with_kind(Kind::Dev));
-        listed.contains(&normal)
-            && !found.contains(&normal)
-            && found.contains(&dev)
-            && !listed.contains(&dev)
-    };
-    for e in found.difference(&listed) {
-        problems.push(if downgraded(e) {
-            format!("{} -> {} is dev-only now: change its kind in KNOWN from normal to dev", e.from, e.to)
-        } else {
-            format!("new violation {e}: a platform crate may depend on platform crates only, and KNOWN only shrinks")
-        });
-    }
-    for e in listed.difference(&found).filter(|e| !downgraded(e)) {
-        problems.push(format!(
-            "stale entry {e} in KNOWN: remove this entry, the violation is gone"
-        ));
-    }
-    if problems.is_empty() {
-        Ok(found.into_iter().collect())
-    } else {
-        Err(problems)
-    }
+    problems
 }
 
 pub fn main(args: &[String]) -> Result<()> {
@@ -243,24 +192,27 @@ pub fn main(args: &[String]) -> Result<()> {
             "deps: unexpected argument {extra:?} (usage: cargo xtask deps)"
         ));
     }
-    let remaining = ratchet(&workspace()?, SIDES, KNOWN).map_err(|problems| {
-        format!(
-            "deps: {} problem(s) with the platform/game split (tables in xtask/src/deps.rs):\n  {}",
+    let ws = workspace()?;
+    let problems = problems(&ws);
+    if !problems.is_empty() {
+        return Err(format!(
+            "deps: {} problem(s) with the platform/game split (the rule is in xtask/src/deps.rs):\n  {}",
             problems.len(),
             problems.join("\n  ")
-        )
-    })?;
-    if remaining.is_empty() {
-        println!("deps OK: platform crates depend on platform crates only");
-    } else {
-        println!(
-            "deps OK: {} known violation(s) of the platform/game split remain:",
-            remaining.len()
-        );
-        for e in &remaining {
-            println!("  {e}");
-        }
+        ));
     }
+    let count = |side| {
+        ws.members
+            .iter()
+            .filter(|m| Side::of(&m.dir) == Some(side))
+            .count()
+    };
+    println!(
+        "deps OK: {} platform, {} game and {} binding crates; platform crates depend on platform crates only",
+        count(Side::Platform),
+        count(Side::Game),
+        count(Side::Binding)
+    );
     Ok(())
 }
 
@@ -269,169 +221,152 @@ mod tests {
     use super::*;
     use Kind::{Dev, Normal};
 
-    const TEST_SIDES: &[(&str, Side)] = &[
-        ("p", Platform),
-        ("q", Platform),
-        ("g", Game),
-        ("h", Game),
-        ("b", Binding),
-        ("absent", Platform),
-    ];
-
-    fn ws(members: &[&str], edges: &[(&str, &str, Kind)]) -> Workspace {
+    fn ws(members: &[(&str, &str)], edges: &[(&str, &str, &str, Kind)]) -> Workspace {
         Workspace {
-            members: members.iter().map(|m| m.to_string()).collect(),
-            edges: edges.iter().map(|&(f, t, k)| Edge::new(f, t, k)).collect(),
+            members: members
+                .iter()
+                .map(|&(name, dir)| Member {
+                    name: name.to_string(),
+                    dir: dir.to_string(),
+                })
+                .collect(),
+            edges: edges
+                .iter()
+                .map(|&(from, to, to_dir, kind)| Edge {
+                    from: from.to_string(),
+                    to: to.to_string(),
+                    to_dir: to_dir.to_string(),
+                    kind,
+                })
+                .collect(),
         }
     }
 
-    /// Every edge that is not a violation, plus one that is.
-    fn sample() -> Workspace {
+    const MEMBERS: &[(&str, &str)] = &[
+        ("p", "platform/p"),
+        ("q", "platform/q"),
+        ("g", "game/g"),
+        ("b", "apps/b"),
+        ("xtask", "xtask"),
+    ];
+
+    /// Every edge the rule allows.
+    fn allowed() -> Workspace {
         ws(
-            &["p", "q", "g", "h", "b"],
+            MEMBERS,
             &[
-                ("p", "g", Normal),
-                ("p", "q", Normal),
-                ("q", "p", Dev),
-                ("g", "p", Normal),
-                ("g", "h", Normal),
-                ("g", "a-bot", Normal),
-                ("b", "g", Normal),
-                ("b", "p", Dev),
+                ("p", "q", "platform/q", Normal),
+                ("q", "p", "platform/p", Dev),
+                ("g", "p", "platform/p", Normal),
+                ("g", "a-bot", "bots/a", Normal),
+                ("b", "g", "game/g", Normal),
+                ("b", "p", "platform/p", Dev),
+                ("xtask", "g", "game/g", Normal),
             ],
         )
     }
 
-    fn problems(ws: &Workspace, known: &[(&str, &str, Kind)]) -> Vec<String> {
-        ratchet(ws, TEST_SIDES, known).expect_err("the ratchet should fail")
+    #[test]
+    fn the_sides_are_the_directories() {
+        assert_eq!(Side::of("platform/coordinator"), Some(Side::Platform));
+        assert_eq!(Side::of("game/engine"), Some(Side::Game));
+        assert_eq!(Side::of("apps/cli"), Some(Side::Binding));
+        assert_eq!(Side::of("xtask"), Some(Side::Binding));
+        for elsewhere in [
+            "xtask/sub",
+            "sdk/rust",
+            "bots/rusher",
+            "tools/cli",
+            "",
+            "platformer/x",
+        ] {
+            assert_eq!(Side::of(elsewhere), None, "{elsewhere:?}");
+        }
     }
 
     #[test]
-    fn an_exact_match_passes_and_returns_the_known_violations() {
-        let remaining = ratchet(&sample(), TEST_SIDES, &[("p", "g", Normal)]).unwrap();
-        assert_eq!(remaining, [Edge::new("p", "g", Normal)]);
-        let clean = ws(&["p", "g"], &[("g", "p", Normal)]);
-        assert!(ratchet(&clean, TEST_SIDES, &[]).unwrap().is_empty());
+    fn platform_crates_on_platform_crates_pass() {
+        assert_eq!(problems(&allowed()), Vec::<String>::new());
     }
 
     #[test]
-    fn a_new_edge_fails_and_names_it() {
-        let got = problems(&sample(), &[]);
+    fn a_platform_crate_on_anything_outside_platform_fails_whatever_the_kind() {
+        for (to, to_dir) in [
+            ("g", "game/g"),
+            ("b", "apps/b"),
+            ("xtask", "xtask"),
+            ("ibc", "sdk/rust"),
+        ] {
+            for kind in [Normal, Dev] {
+                let mut w = allowed();
+                w.edges.push(Edge {
+                    from: "q".to_string(),
+                    to: to.to_string(),
+                    to_dir: to_dir.to_string(),
+                    kind,
+                });
+                let got = problems(&w);
+                assert_eq!(got.len(), 1, "{got:?}");
+                assert!(
+                    got[0].starts_with(&format!("q -> {to} ({kind}): {to} is in {to_dir}/")),
+                    "{got:?}"
+                );
+                assert!(got[0].contains("under platform/ only"), "{got:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_member_outside_the_three_directories_fails() {
+        let mut w = allowed();
+        w.members.push(Member {
+            name: "x".to_string(),
+            dir: "tools/x".to_string(),
+        });
+        let got = problems(&w);
         assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("new violation p -> g (normal)"), "{got:?}");
-        // Through a binding crate the platform reaches the game as well.
-        let mut via_binding = sample();
-        via_binding.edges.insert(Edge::new("q", "b", Dev));
-        let got = problems(&via_binding, &[("p", "g", Normal)]);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("new violation q -> b (dev)"), "{got:?}");
+        assert!(got[0].contains("member x is in tools/x/"), "{got:?}");
     }
 
     #[test]
-    fn the_kinds_are_tracked_separately() {
-        let mut both = sample();
-        both.edges.insert(Edge::new("p", "g", Dev));
-        let got = problems(&both, &[("p", "g", Normal)]);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("new violation p -> g (dev)"), "{got:?}");
-        let got = problems(&sample(), &[("p", "g", Dev)]);
-        assert_eq!(got.len(), 2, "{got:?}");
-    }
-
-    #[test]
-    fn a_normal_edge_that_became_dev_asks_for_the_entry_to_change() {
-        let dev_only = ws(&["p", "g"], &[("p", "g", Dev)]);
-        let got = problems(&dev_only, &[("p", "g", Normal)]);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("p -> g is dev-only now"), "{got:?}");
-        assert!(ratchet(&dev_only, TEST_SIDES, &[("p", "g", Dev)]).is_ok());
-    }
-
-    #[test]
-    fn a_stale_entry_fails() {
-        let got = problems(&sample(), &[("p", "g", Normal), ("q", "h", Dev)]);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("stale entry q -> h (dev)"), "{got:?}");
-        assert!(got[0].contains("remove this entry, the violation is gone"));
-        // An entry for a package that is not in the workspace is stale too.
-        let got = problems(&sample(), &[("p", "g", Normal), ("absent", "g", Normal)]);
-        assert!(
-            got[0].contains("stale entry absent -> g (normal)"),
-            "{got:?}"
-        );
-    }
-
-    #[test]
-    fn an_unclassified_member_fails() {
-        let mut new_crate = sample();
-        new_crate.members.push("x".to_string());
-        new_crate.edges.insert(Edge::new("x", "g", Normal));
-        new_crate.edges.insert(Edge::new("p", "x", Normal));
-        let got = problems(&new_crate, &[("p", "g", Normal)]);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("member x"), "{got:?}");
-        assert!(got[0].contains("classify this crate"), "{got:?}");
-    }
-
-    #[test]
-    fn a_platform_crate_on_an_unclassified_path_crate_fails() {
-        let mut sdk = sample();
-        sdk.edges.insert(Edge::new("p", "a-bot", Normal));
-        let got = problems(&sdk, &[("p", "g", Normal)]);
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].contains("p -> a-bot (normal)"), "{got:?}");
-        assert!(got[0].contains("classify it"), "{got:?}");
-    }
-
-    #[test]
-    fn path_edges_are_read_from_metadata_with_their_kind() {
+    fn members_and_path_edges_are_read_from_metadata() {
         let dep = |name: &str, kind: serde_json::Value, path: Option<&str>| serde_json::json!({"name": name, "kind": kind, "path": path});
         let null = serde_json::Value::Null;
         let meta = serde_json::json!({
+            "workspace_root": "/w",
             "workspace_members": ["id-p", "id-g"],
             "packages": [
-                {"id": "id-p", "name": "p", "dependencies": [
-                    dep("g", null.clone(), Some("/w/crates/g")),
-                    dep("g", "dev".into(), Some("/w/crates/g")),
+                {"id": "id-p", "name": "p", "manifest_path": "/w/platform/p/Cargo.toml", "dependencies": [
+                    dep("g", null.clone(), Some("/w/game/g")),
+                    dep("g", "dev".into(), Some("/w/game/g")),
                     dep("serde", null.clone(), None),
                 ]},
-                {"id": "id-g", "name": "g", "dependencies": [
-                    dep("p", "build".into(), Some("/w/crates/p")),
-                    dep("a-bot", null.clone(), Some("/w/bots/a")),
+                {"id": "id-g", "name": "g", "manifest_path": "/w/game/g/Cargo.toml", "dependencies": [
+                    dep("p", "build".into(), Some("/w/platform/p")),
+                    dep("a-bot", null.clone(), Some("/elsewhere/a")),
                 ]},
-                {"id": "id-other", "name": "other", "dependencies": [dep("g", null, Some("/w/crates/g"))]},
+                {"id": "id-other", "name": "other", "manifest_path": "/w/other/Cargo.toml",
+                 "dependencies": [dep("g", null, Some("/w/game/g"))]},
             ],
         });
         let got = workspace_from(&meta).unwrap();
-        assert_eq!(got.members, ["p", "g"]);
+        assert_eq!(
+            got.members,
+            ws(&[("p", "platform/p"), ("g", "game/g")], &[]).members
+        );
         let want = ws(
             &[],
             &[
-                ("g", "a-bot", Normal),
-                ("g", "p", Normal),
-                ("p", "g", Normal),
-                ("p", "g", Dev),
+                ("p", "g", "game/g", Normal),
+                ("p", "g", "game/g", Dev),
+                ("g", "p", "platform/p", Normal),
+                ("g", "a-bot", "/elsewhere/a", Normal),
             ],
         );
         assert_eq!(got.edges, want.edges);
+        assert_eq!(problems(&got).len(), 2);
         let mut odd = meta.clone();
         odd["packages"][1]["dependencies"][0]["kind"] = "weird".into();
         assert!(workspace_from(&odd).is_err());
-    }
-
-    #[test]
-    fn the_real_tables_are_consistent() {
-        let names: BTreeSet<&str> = SIDES.iter().map(|&(n, _)| n).collect();
-        assert_eq!(names.len(), SIDES.len(), "a package is in SIDES twice");
-        let entries: BTreeSet<_> = KNOWN.iter().collect();
-        assert_eq!(entries.len(), KNOWN.len(), "an entry is in KNOWN twice");
-        for &(from, to, kind) in KNOWN {
-            let (from_side, to_side) = (side(SIDES, from), side(SIDES, to));
-            assert_eq!(from_side, Some(Platform), "{from} -> {to} ({kind})");
-            assert!(
-                matches!(to_side, Some(Game | Binding)),
-                "{from} -> {to} ({kind})"
-            );
-        }
     }
 }

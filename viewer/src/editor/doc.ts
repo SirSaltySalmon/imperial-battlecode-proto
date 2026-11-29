@@ -1,5 +1,5 @@
 // The map being edited, as text: header lines and a grid of tile characters. This is the twin of
-// `ibc-maptool`'s `RawMap` (crates/maptool/src/raw.rs): `parseDoc` then `serializeDoc` gives back the file
+// `ibc-maptool`'s `RawMap` (game/maptool/src/raw.rs): `parseDoc` then `serializeDoc` gives back the file
 // (blank lines and trailing spaces aside), so header notes and unknown keys survive an edit.
 
 /** Tile characters of the `.ibcmap` grid (docs/maps.md). */

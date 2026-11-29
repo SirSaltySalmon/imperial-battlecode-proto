@@ -915,7 +915,6 @@ dependencies = [
  "axum",
  "clap",
  "http-body-util",
- "ibc-engine",
  "ibc-game",
  "ibc-rating",
  "ibc-replay",
@@ -997,6 +996,18 @@ dependencies = [
  "wasm-encoder",
  "wasmparser",
  "wasmtime",
+ "wat",
+]
+
+[[package]]
+name = "ibc-server"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "ibc-coordinator",
+ "ibc-engine",
+ "ibc-game",
+ "serde_json",
  "wat",
 ]
 

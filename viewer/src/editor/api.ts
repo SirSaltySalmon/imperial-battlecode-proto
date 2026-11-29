@@ -1,4 +1,4 @@
-// The local server's editor routes (`ibc view --editor`, crates/cli/src/game/editor.rs). On any other host
+// The local server's editor routes (`ibc view --editor`, game/cli/editor.rs). On any other host
 // `detect` returns null and the page hides Lint and Save; opening and exporting files still work.
 
 import type { Finding } from "./check";

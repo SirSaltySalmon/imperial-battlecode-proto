@@ -1,7 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "xtask"]
-exclude = ["sdk", "bots", "viewer", "target", "out"]
+# platform/: game-free crates. game/: the game (game/cli is the CLI's game module, compiled into apps/cli,
+# not a package). apps/ and xtask: binding crates, which put the game on the platform. `cargo xtask deps`
+# holds the rule between them.
+members = ["platform/*", "game/*", "apps/*", "xtask"]
+exclude = ["game/cli", "sdk", "bots", "viewer", "target", "out"]
 
 [workspace.package]
 version = "0.3.0"
@@ -9,13 +12,19 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
-ibc-abi = { path = "crates/abi" }
-ibc-engine = { path = "crates/engine" }
-ibc-engine-wasm = { path = "crates/engine-wasm" }
-ibc-game = { path = "crates/game" }
-ibc-replay = { path = "crates/replay" }
-ibc-runner = { path = "crates/runner" }
-ibc-testgame = { path = "crates/testgame" }
+# The game the apps play. A fork for another game changes this line.
+the-game = { package = "ibc-engine", path = "game/engine" }
+ibc-game = { path = "platform/game" }
+ibc-testgame = { path = "platform/testgame" }
+ibc-replay = { path = "platform/replay" }
+ibc-runner = { path = "platform/runner" }
+ibc-rating = { path = "platform/rating" }
+ibc-coordinator = { path = "platform/coordinator" }
+ibc-abi = { path = "game/abi" }
+ibc-engine = { path = "game/engine" }
+ibc-engine-wasm = { path = "game/engine-wasm" }
+ibc-sim = { path = "game/sim" }
+ibc-maptool = { path = "game/maptool" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"

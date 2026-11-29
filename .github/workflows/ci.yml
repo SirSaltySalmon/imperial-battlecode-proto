@@ -8,7 +8,9 @@ name: CI
 on:
   pull_request:
     paths:
-      - "crates/**"
+      - "platform/**"
+      - "game/**"
+      - "apps/**"
       - "xtask/**"
       - "sdk/**"
       - "bots/**"
@@ -23,7 +25,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "crates/**"
+      - "platform/**"
+      - "game/**"
+      - "apps/**"
       - "xtask/**"
       - "sdk/**"
       - "bots/**"
@@ -88,12 +92,14 @@ jobs:
         with:
           filters: |
             wasm:
-              - "crates/abi/**"
-              - "crates/engine/**"
-              - "crates/engine-wasm/**"
-              - "crates/replay/**"
-              - "crates/runner/**"
-              - "crates/cli/**"
+              - "platform/game/**"
+              - "platform/replay/**"
+              - "platform/runner/**"
+              - "game/abi/**"
+              - "game/engine/**"
+              - "game/engine-wasm/**"
+              - "game/cli/**"
+              - "apps/cli/**"
               - "xtask/**"
               - "sdk/**"
               - "bots/**"

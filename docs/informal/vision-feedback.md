@@ -5,8 +5,8 @@ replaces the first review, which was written against the older vision by a weake
 
 How far to trust this file:
 
-- **Engine and rules claims were re-read in the code for this pass** (`crates/engine`, `crates/abi`,
-  `rules/*.toml`, `docs/rules/combat.md`, `crates/rating/src/series.rs`, the replay record types).
+- **Engine and rules claims were re-read in the code for this pass** (`game/engine`, `game/abi`,
+  `rules/*.toml`, `docs/rules/combat.md`, `platform/rating/src/series.rs`, the replay record types).
 - **Coordinator, CI and viewer claims are carried over from the first review and were only spot-checked.** They
   are grouped under "Carried over" at the end and agree with `docs/TODO.md`, but check them before relying on one.
 
@@ -87,7 +87,7 @@ state. Consequences worth knowing first:
 - `vx`/`vy` report commanded velocity even when a wall blocked the move (`docs/TODO.md`). Fix that first, or the
   heat will charge units for moves that did not happen.
 
-All of this is inside `crates/engine/src/combat` behind the existing seams (`start_fire`, `pre_step`), plus
+All of this is inside `game/engine/src/combat` behind the existing seams (`start_fire`, `pre_step`), plus
 weapon fields and one `UnitInfo` field.
 
 ### 3.2 Shared vision
@@ -317,7 +317,7 @@ Nothing in `vision.md` is open any more.
    unsteadiness and second weapon on `UnitInfo`.
 9. Detonation blast, once rounds actually reach detonation.
 10. Thrown projectiles on the bullet step, then traps.
-11. In parallel on `crates/coordinator`, since none of it changes a match: series size and the batched rating
+11. In parallel on `platform/coordinator`, since none of it changes a match: series size and the batched rating
     update, replay redaction, turning the ranked scheduler on, upload and API limits, then the tournament runner.
 12. In parallel on `viewer/`: rules from the replay header, debug drawings, buy menu, then human play.
 
@@ -365,7 +365,7 @@ cross-platform determinism runs, the C++ exceptions flag, the fmt/clippy clean-u
   emptied, which already blocks rating freezes; language fuel multipliers are self-declared; no account ban, no
   upload or API rate limits, no web UI; deployment files have never been run.
 - **Development experience:** a glossary (game, match, series, slot, patch) is the cheapest high-value doc;
-  generate rules and ABI tables from `rules/*.toml` and `crates/abi` rather than hand-keeping them; keep CI path
+  generate rules and ABI tables from `rules/*.toml` and `game/abi` rather than hand-keeping them; keep CI path
   filters but do not skip in-crate tests; the native sim has no fuel limit, so report balance from the wasm
   backend; the viewer hardcodes core rules and cannot yet send intents, so human play starts with rules in the
   replay header.

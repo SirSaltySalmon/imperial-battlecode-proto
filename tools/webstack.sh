@@ -16,7 +16,7 @@ T="${CARGO_TARGET_DIR:-target}"
 
 if [ "$BUILD" = 1 ]; then
   echo "[stack] building ibc, coordinator and worker (release)"
-  cargo build -q --release -p ibc-cli -p ibc-coordinator -p ibc-worker
+  cargo build -q --release -p ibc-cli -p ibc-server -p ibc-worker
   echo "[stack] building the engine wasm, the viewer and the web app"
   cargo build -q -p ibc-engine-wasm --release --target wasm32-unknown-unknown
   (cd viewer && npm ci --silent && npm run -s build >/dev/null)

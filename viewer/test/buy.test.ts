@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { abilityKits, abilityTable, buyTables, economyList, gearTable, kitTable, weaponTable } from "../src/panels/buy";
 import { columns, formatField, parseShopRules, type ShopRules } from "../src/panels/shared";
 
-/** The engine's rules export (`ibc_rules_ptr`), as `crates/engine-wasm/src/view.rs` writes it. */
+/** The engine's rules export (`ibc_rules_ptr`), as `game/engine-wasm/src/view.rs` writes it. */
 const RAW = JSON.parse(readFileSync(new URL("./fixtures/rules.json", import.meta.url), "utf8"));
 
 function shop(edit: (raw: typeof RAW) => void = () => {}): ShopRules {

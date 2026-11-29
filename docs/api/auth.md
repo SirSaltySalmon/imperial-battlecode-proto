@@ -1,6 +1,6 @@
 # API: accounts, sessions, teams, device login
 
-Part of the coordinator's HTTP API (`crates/coordinator`, all paths under `/v1`). Errors are
+Part of the coordinator's HTTP API (`platform/coordinator`, all paths under `/v1`). Errors are
 `{"error": "<code>", "message": "..."}`; a 429 also carries `retry_after` (seconds) and a `Retry-After` header.
 Code: `src/api/auth.rs`, `src/api/teams.rs`, `src/accounts.rs`, `src/db/users.rs`.
 

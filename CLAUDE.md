@@ -7,20 +7,30 @@ Use words as `docs/GLOSSARY.md` defines them; `docs/generated/` is written by `c
 
 ## Layout
 
+Three directories of crates. `platform/` serves any bot game and names none; `game/` is the shooter; `apps/`
+(and `xtask`) bind the two. A platform crate depends on platform crates only, tests included: `cargo xtask
+deps` fails otherwise, and `tools/platform_only.sh` builds and tests `platform/` alone. The game reaches the
+platform through `ibc_game::Game` (`platform/game`); `docs/FORKING.md` says how to put another game there.
+
 | Path | What it is |
 |---|---|
-| `crates/abi` | The frozen bot ABI. Additive changes only, and only on purpose |
-| `crates/engine` | The game. `world.rs`, `host.rs`, `lib.rs`, `fixed.rs`, `map.rs`, `rules.rs` are core |
-| `crates/engine/src/{combat,abilities,economy}` | Mechanics behind fixed seam functions (marked `SEAM`) |
-| `crates/replay` | Replay and summary formats, replay verification |
-| `crates/runner` | Wasmtime host: fuel, suspend/resume, WASI shim |
-| `crates/sim` | Native harness: bots linked as Rust, no wasmtime. Use it for fast iteration |
-| `crates/cli` | The `ibc` binary |
+| `platform/game` | The seam: the `Game` and `Rules` traits, `GameInfo`, bot limits, state hashes |
+| `platform/testgame` | The smallest game behind the seam, which the platform's own tests play |
+| `platform/replay` | Replay and summary formats, replay verification |
+| `platform/runner` | Wasmtime host: fuel, suspend/resume, WASI shim |
+| `platform/{coordinator,worker,rating}` | The online side: job queue and ladder (a library), match worker, ratings |
+| `game/abi` | The frozen bot ABI. Additive changes only, and only on purpose |
+| `game/engine` | The game. `world.rs`, `host.rs`, `lib.rs`, `fixed.rs`, `map.rs`, `rules.rs` are core |
+| `game/engine/src/{combat,abilities,economy}` | Mechanics behind fixed seam functions (marked `SEAM`) |
+| `game/sim` | Native harness: bots linked as Rust, no wasmtime. Use it for fast iteration |
+| `game/cli` | The CLI's game module (not a crate): `apps/cli` compiles it in |
+| `apps/cli` | The `ibc` binary |
+| `apps/coordinator` | The `ibc-coordinator` binary (package `ibc-server`) |
 | `sdk/`, `bots/`, `maps/`, `rules/` | SDKs, reference bots, map pool, the ruleset |
 
 ## Hard rules
 
-- **Determinism.** In `crates/engine`: integers and fixed-point only, no `f32`/`f64`, no `HashMap` iteration, no
+- **Determinism.** In `game/engine`: integers and fixed-point only, no `f32`/`f64`, no `HashMap` iteration, no
 `usize` in state or output, no clocks, no I/O, no randomness outside the seeded state. A match is a pure
 function of (engine version, ruleset, map, bots, seed). If two runs differ, that is a bug, not noise.
 - **Real geometry.** Distances are Euclidean, aim is a free angle, hits are swept. Do not introduce tile-distance
@@ -52,7 +62,7 @@ Builds are bounded by RAM before cores; a saturated machine makes every command 
 
 - **Check with the cheapest thing that proves the change.** `cargo check -p <crate>`, then `cargo test -p <crate>`
 for the crate you touched, then `ibc-sim` or `ibc-bench --backend native` for match behaviour. Only work in
-`crates/runner`, `crates/cli`, the services or the SDKs needs `ibc run`, the wasm goldens or a release `ibc`.
+`platform/runner`, `apps/cli`, `game/cli`, the services or the SDKs needs `ibc run`, the wasm goldens or a release `ibc`.
 - **Workers do not run the whole-tree checks.** `cargo xtask check`, `cargo test --workspace`, `cargo xtask docs`,
 `cargo xtask golden verify` and the end-to-end match run once, by whoever integrates the branches.
 - **Shared work is done once and handed over.** The base commit's release binaries and its "before" bench table
@@ -85,7 +95,7 @@ migrations for older versions. If you find one, remove it.
 
 ## Conventions
 
-- Rust stable, `cargo fmt`, no new `unsafe` outside `crates/abi`, `crates/runner`, `crates/engine-wasm` (its C
+- Rust stable, `cargo fmt`, no new `unsafe` outside `game/abi`, `platform/runner`, `game/engine-wasm` (its C
 exports) and the SDK's import layer.
 - Keep files under about 800 lines and functions under about 80; split by the decision the code makes.
 - Text files are LF. Maps and rules are hashed from their parsed content, not their bytes.

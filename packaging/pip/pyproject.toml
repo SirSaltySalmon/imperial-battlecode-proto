@@ -22,7 +22,7 @@ classifiers = [
 
 [tool.maturin]
 bindings = "bin"
-manifest-path = "../../crates/cli/Cargo.toml"
+manifest-path = "../../apps/cli/Cargo.toml"
 strip = true
 # Staged by `cargo xtask dist pip-data` (gitignored): wheel-data/data/share/imperial-battlecode/...
 data = "wheel-data"
