@@ -14,6 +14,8 @@ path = "src/main.rs"
 
 [dependencies]
 ibc-rating = { path = "../rating" }
+ibc-game = { workspace = true }
+# The game the binary plays (`src/main.rs`); the library knows it only as an `ibc_game::GameInfo`.
 ibc-engine = { workspace = true }
 ibc-replay = { workspace = true }
 anyhow = { workspace = true }

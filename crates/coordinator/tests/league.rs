@@ -3,35 +3,43 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{bot_wasm, fake_result, Harness, MockWorker, ADMIN};
+use common::{bot_wasm, fake_result, game, Harness, MockWorker, ADMIN, MEMORY_BYTES};
+use ibc_coordinator::config::Config;
 use ibc_coordinator::util::sha256_hex;
-use ibc_coordinator::wasmcheck::{check_wasm, Limits};
+use ibc_coordinator::wasmcheck::{self, Limits};
 use serde_json::{json, Value};
 
 fn wat(text: &str) -> Vec<u8> {
     wat::parse_str(text).unwrap()
 }
 
+/// The upload check of the harness's game.
+fn check_wasm(wasm: &[u8], limits: &Limits) -> Result<(), String> {
+    wasmcheck::check_wasm(wasm, limits, &game())
+}
+
 /// The upload check refuses what the runner would refuse at instantiation: more memory than `memory_bytes`
-/// times the language's row.
+/// times the language's row. The languages are the game's rows but `default`.
 #[test]
 fn the_upload_memory_cap_is_the_rule() {
-    let rules = ibc_engine::Ruleset::builtin();
-    let rule = rules.memory_bytes as u64;
-    assert_eq!(Limits::default().max_memory_bytes, rule);
-    let cfg = ibc_coordinator::config::Config::default();
-    for language in ["rust", "cpp", "default", "zig"] {
-        assert_eq!(
-            cfg.memory_cap(language),
-            rules.language(language).memory_cap(rules.memory_bytes)
-        );
+    let mut cfg = Config::new(game());
+    for language in ["rust", "default", "zig"] {
+        assert_eq!(cfg.memory_cap(language), MEMORY_BYTES as u64);
     }
-    assert_eq!(cfg.languages(), ["cpp", "rust"]);
+    assert_eq!(cfg.languages(), ["rust"]);
+    let rows = &mut cfg.game.limits.languages;
+    let rust = rows.iter_mut().find(|r| r.name == "rust").unwrap();
+    rust.memory_milli = 1500;
+    assert_eq!(cfg.memory_cap("rust"), 3 * MEMORY_BYTES as u64 / 2);
+    assert_eq!(cfg.memory_cap("zig"), MEMORY_BYTES as u64);
 }
 
 #[test]
 fn wasm_validation_matches_the_runner_rules() {
-    let limits = Limits::default();
+    let limits = Limits {
+        max_bytes: 16 << 20,
+        max_memory_bytes: MEMORY_BYTES as u64,
+    };
     assert_eq!(check_wasm(&bot_wasm("ok"), &limits), Ok(()));
 
     let env_import = wat(

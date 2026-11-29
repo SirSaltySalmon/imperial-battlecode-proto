@@ -6,7 +6,7 @@ use crate::db::{self, jobs, league, NewSubmission, TeamRow};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{BotRef, Class, JobSpec, MapRef, Patch};
 use crate::util::{is_sha256, new_token, now_ms, sha256_hex};
-use crate::wasmcheck::Abi;
+use crate::wasmcheck::{Abi, Imports};
 use crate::{bump, patch, App};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -317,8 +317,8 @@ struct SetPatchReq {
     /// `"<os>-<arch>"` (e.g. `linux-x86_64`) -> SHA-256 of an uploaded `ibc` binary of this patch, sent with
     /// its jobs as `runner_blobs` (workers started with `--allow-runner-fetch` install it).
     runner_blobs: Option<BTreeMap<String, String>>,
-    /// The imports the patch offers bots (`wasmcheck::Abi`); default: this coordinator build's lists.
-    imports: Option<Abi>,
+    /// The imports the patch offers bots (`wasmcheck::Imports`); default: this coordinator build's lists.
+    imports: Option<Imports>,
     /// A balance patch: every rating's uncertainty is widened (only when the patch changes).
     #[serde(default)]
     balance: bool,
@@ -351,10 +351,11 @@ pub async fn set_patch(
         }
     }
     let runner_blobs = runner_blobs.map(|m| json!(m));
+    let abi = imports.map(|i| i.over(Abi::of(&app.cfg.game)));
     let req = patch::SwitchReq {
         patch: &patch,
         runner_blobs: runner_blobs.as_ref(),
-        abi: imports.as_ref(),
+        abi: abi.as_ref(),
         balance,
     };
     let switched = app.db.tx(|tx| patch::switch(&app, tx, &req, now_ms()))?;

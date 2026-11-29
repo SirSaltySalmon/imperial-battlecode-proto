@@ -22,6 +22,7 @@ use crate::wasmcheck::{check_against, detect_languages, Abi, Limits};
 use crate::App;
 use axum::body::Bytes;
 use axum::http::StatusCode;
+use ibc_game::limits::{LanguageRules, DEFAULT_LANGUAGE};
 use rusqlite::Transaction;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -54,7 +55,7 @@ pub fn switch(app: &App, tx: &Transaction, req: &SwitchReq, now: i64) -> ApiResu
     let previous = patches::current_id(tx)?;
     let id = db::set_current_patch(tx, req.patch, req.runner_blobs, now)?;
     let abi_changed = match req.abi {
-        Some(abi) => patches::set_abi(tx, id, abi)?,
+        Some(abi) => patches::set_abi(tx, id, abi, &Abi::of(&app.cfg.game))?,
         None => false,
     };
     let mut out = Switched {
@@ -120,7 +121,7 @@ pub struct Revalidated {
 /// or when the team makes a submission live.
 pub async fn revalidate(app: &Arc<App>) -> ApiResult<Revalidated> {
     let (patch_id, abi, live) = app.db.tx(|tx| {
-        let (id, abi) = patches::current_abi(tx)?;
+        let (id, abi) = patches::current_abi(tx, &Abi::of(&app.cfg.game))?;
         Ok((id, abi, patches::live_submissions(tx)?))
     })?;
     let Some(patch_id) = patch_id else {
@@ -132,7 +133,8 @@ pub async fn revalidate(app: &Arc<App>) -> ApiResult<Revalidated> {
         for (team_id, submission_id, sha256, language) in live {
             match blobs.get(&sha256) {
                 Ok(Some(wasm)) => {
-                    let failure = check_against(&wasm, &limits(&cfg, &language), &abi).err();
+                    let limits = limits(&cfg, &language);
+                    let failure = check_against(&wasm, &limits, cfg.game.import_module, &abi).err();
                     out.push((team_id, submission_id, failure));
                 }
                 Ok(None) => {
@@ -170,7 +172,7 @@ pub async fn require_valid(
     team_id: Option<&str>,
 ) -> ApiResult<()> {
     let todo = app.db.tx(|tx| {
-        let (Some(patch_id), abi) = patches::current_abi(tx)? else {
+        let (Some(patch_id), abi) = patches::current_abi(tx, &Abi::of(&app.cfg.game))? else {
             return Ok(None);
         };
         let Some((sha256, language)) = patches::validated_module(tx, submission_id, team_id)?
@@ -187,8 +189,9 @@ pub async fn require_valid(
         Some(Err(failure)) => failure,
         Some(Ok((patch_id, abi, sha256, language))) => {
             let (blobs, limits) = (app.blobs.clone(), limits(&app.cfg, &language));
+            let module = app.cfg.game.import_module;
             let failure = tokio::task::spawn_blocking(move || match blobs.get(&sha256) {
-                Ok(Some(wasm)) => Ok(check_against(&wasm, &limits, &abi).err()),
+                Ok(Some(wasm)) => Ok(check_against(&wasm, &limits, module, &abi).err()),
                 Ok(None) => Err(ApiError::internal(format!("module {sha256} is missing"))),
                 Err(e) => Err(ApiError::from(e)),
             })
@@ -332,13 +335,14 @@ pub async fn inspect_upload(
     body: Bytes,
     declared: Option<String>,
 ) -> ApiResult<Inspected> {
-    let (patch_id, abi) = app.db.tx(patches::current_abi)?;
+    let build = Abi::of(&app.cfg.game);
+    let (patch_id, abi) = app.db.tx(|tx| patches::current_abi(tx, &build))?;
     let (store, cfg) = (app.blobs.clone(), app.cfg.clone());
     let (sha256, verdict, detected) = tokio::task::spawn_blocking(move || {
         let sha256 = sha256_hex(&body);
         let detected = detect_languages(&body);
         let limits = limits(&cfg, &pick_language(declared.as_deref(), &detected));
-        let verdict = check_against(&body, &limits, &abi).and_then(|()| {
+        let verdict = check_against(&body, &limits, cfg.game.import_module, &abi).and_then(|()| {
             store
                 .put(&sha256, &body)
                 .map(|_| ())
@@ -380,23 +384,23 @@ fn pick_language(declared: Option<&str>, detected: &BTreeSet<String>) -> String 
     match (declared, detected.first()) {
         (Some(l), _) => l.to_string(),
         (None, Some(only)) if detected.len() == 1 => only.clone(),
-        (None, _) => ibc_engine::language::DEFAULT_LANGUAGE.to_string(),
+        (None, _) => DEFAULT_LANGUAGE.to_string(),
     }
 }
 
 /// The language a submission is entered as (`pick_language`; an upload never sets a multiplier) and its
-/// fuel and memory multipliers in this build's ruleset. A declared language must have a row; a module that
+/// fuel and memory multipliers in this build's rules. A declared language must have a row; a module that
 /// names languages must name the declared one. A module that names a language without a row, or none, is
 /// entered under its name and played with the `default` row, as in a local run.
 pub fn resolve_language(
     cfg: &Config,
     declared: Option<&str>,
     detected: &BTreeSet<String>,
-) -> ApiResult<(String, ibc_engine::LanguageRules)> {
+) -> ApiResult<(String, LanguageRules)> {
     let language = pick_language(declared, detected);
     let row = match declared {
         Some(l) => cfg.allowance(l).ok_or_else(|| unknown_language(cfg, l))?,
-        None => cfg.rules.language(&language),
+        None => cfg.game.limits.language(&language),
     };
     if !detected.is_empty() && !detected.contains(&language) {
         let named: Vec<&str> = detected.iter().map(String::as_str).collect();

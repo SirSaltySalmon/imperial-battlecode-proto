@@ -3,6 +3,7 @@
 use clap::{CommandFactory, FromArgMatches, Parser};
 use ibc_coordinator::config::{Config, Scenarios};
 use ibc_coordinator::App;
+use ibc_game::{GameInfo, Rules};
 use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -181,6 +182,11 @@ fn page_dir(given: &Option<PathBuf>, name: &str) -> anyhow::Result<Option<PathBu
         .find(|dir| dir.join("index.html").is_file()))
 }
 
+/// The game this coordinator runs a ladder of: the shooter, under the rules compiled into this build.
+fn game() -> GameInfo {
+    GameInfo::of::<ibc_engine::Entry>(&Rules::builtin())
+}
+
 fn config(args: &Args) -> anyhow::Result<Config> {
     if args.admin_token.is_empty() {
         anyhow::bail!("--admin-token must not be empty");
@@ -220,7 +226,7 @@ fn config(args: &Args) -> anyhow::Result<Config> {
             "--lease-secs, --max-attempts, --max-timeouts and --ranked-games must be at least 1"
         );
     }
-    let defaults = Config::default();
+    let defaults = Config::new(game());
     let lease_ms = (args.lease_secs * 1000) as i64;
     Ok(Config {
         admin_token: args.admin_token.clone(),
@@ -347,6 +353,44 @@ mod tests {
         for flag in ["--registration-token", "--trusted-registration-token"] {
             assert!(config(&args(&[flag, ""])).is_err(), "{flag} \"\"");
         }
+    }
+
+    /// The shooter's `GameInfo` gives the upload check what the coordinator once read from the ruleset and
+    /// from its hand-copied list of the shooter's imports.
+    #[test]
+    fn the_shooter_is_described_as_the_coordinator_used_to_know_it() {
+        let cfg = config(&args(&[])).unwrap();
+        let imports = [
+            "end_turn",
+            "fuel_remaining",
+            "count",
+            "get",
+            "act",
+            "los",
+            "raycast",
+            "mem_read",
+            "mem_write",
+            "debug_draw",
+            "log",
+        ];
+        assert_eq!(
+            (cfg.game.import_module, &cfg.game.imports[..]),
+            ("ibc", &imports[..])
+        );
+        assert_eq!(ibc_coordinator::wasmcheck::Abi::of(&cfg.game).ibc, imports);
+
+        let rules = ibc_engine::Ruleset::builtin();
+        assert_eq!(cfg.languages(), ["cpp", "rust"]);
+        for language in ["rust", "cpp", "default", "zig"] {
+            let cap = rules.language(language).memory_cap(rules.memory_bytes);
+            assert_eq!(
+                (cfg.memory_cap(language), cap),
+                (8 << 20, 8 << 20),
+                "{language}"
+            );
+        }
+        assert_eq!(cfg.allowance("rust"), Some(rules.language("rust")));
+        assert_eq!(cfg.allowance("default"), None);
     }
 
     #[test]

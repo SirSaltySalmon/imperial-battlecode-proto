@@ -1,5 +1,8 @@
 //! Everything tunable, in one struct. `main.rs` fills it from flags / environment; tests build it directly.
 
+use ibc_game::limits::{LanguageRules, DEFAULT_LANGUAGE};
+use ibc_game::GameInfo;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Bearer token of the organisers (`/v1/admin/*`, and admin overrides on team endpoints).
@@ -32,11 +35,12 @@ pub struct Config {
     pub verify_fraction: f64,
 
     pub max_wasm_bytes: usize,
-    /// The ruleset of this build (`rules/*.toml`). Its `[[language]]` rows are the languages a submission may
-    /// be entered as, and `memory_bytes` times a language's row caps the initial memory of an upload in that
-    /// language. Matches apply the rows of the job's patch in the runner; the coordinator and the runner of
-    /// a patch come from one release (docs/release.md), so the two agree.
-    pub rules: ibc_engine::Ruleset,
+    /// The game this build plays, under its built-in rules. Its `[[language]]` rows are the languages a
+    /// submission may be entered as, `memory_bytes` times a language's row caps the initial memory of an
+    /// upload in that language, and its imports are what a bot may import from it when the patch names none
+    /// (`wasmcheck::Abi::of`). Matches apply the rows of the job's patch in the runner; the coordinator and
+    /// the runner of a patch come from one release (docs/release.md), so the two agree.
+    pub game: GameInfo,
     /// Largest accepted blob upload (replays) and request body in general.
     pub max_blob_bytes: usize,
     pub max_map_bytes: usize,
@@ -141,8 +145,9 @@ pub const DEFAULT_TIER_FLOORS: [f64; 8] = [
     1150.0, 1250.0, 1350.0, 1450.0, 1550.0, 1650.0, 1750.0, 1850.0,
 ];
 
-impl Default for Config {
-    fn default() -> Config {
+impl Config {
+    /// The defaults, for a ladder of `game`.
+    pub fn new(game: GameInfo) -> Config {
         Config {
             admin_token: String::new(),
             registration_token: String::new(),
@@ -156,7 +161,7 @@ impl Default for Config {
             sweep_ms: 2_000,
             verify_fraction: 0.05,
             max_wasm_bytes: 16 << 20,
-            rules: ibc_engine::Ruleset::builtin(),
+            game,
             max_blob_bytes: 64 << 20,
             max_map_bytes: 1 << 20,
             scenarios: Scenarios::Required,
@@ -187,9 +192,7 @@ impl Default for Config {
             distribution_file: None,
         }
     }
-}
 
-impl Config {
     /// The tier of a displayed rating.
     pub fn tier(&self, display: f64) -> &'static str {
         TIERS[self
@@ -209,27 +212,27 @@ impl Config {
         }
     }
 
-    /// The languages a submission may be entered as: the ruleset's rows but `default`.
+    /// The languages a submission may be entered as: the game's rows but `default`.
     pub fn languages(&self) -> Vec<&str> {
-        self.rules
+        self.game
+            .limits
             .languages
             .iter()
             .map(|r| r.name.as_str())
-            .filter(|&n| n != ibc_engine::language::DEFAULT_LANGUAGE)
+            .filter(|&n| n != DEFAULT_LANGUAGE)
             .collect()
     }
 
-    /// The allowances of a submission entered as `language`, if the ruleset has a row for it.
-    pub fn allowance(&self, language: &str) -> Option<ibc_engine::LanguageRules> {
+    /// The allowances of a submission entered as `language`, if the game has a row for it.
+    pub fn allowance(&self, language: &str) -> Option<LanguageRules> {
         self.languages()
             .contains(&language)
-            .then(|| self.rules.language(language))
+            .then(|| self.game.limits.language(language))
     }
 
     /// Largest initial memory of an upload in `language`: what the runner caps a unit of it at.
     pub fn memory_cap(&self, language: &str) -> u64 {
-        self.rules
-            .language(language)
-            .memory_cap(self.rules.memory_bytes)
+        let limits = &self.game.limits;
+        limits.language(language).memory_cap(limits.memory_bytes)
     }
 }

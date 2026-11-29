@@ -8,7 +8,7 @@
 
 use crate::error::{ApiError, ApiResult};
 use crate::model::Patch;
-use crate::wasmcheck::Abi;
+use crate::wasmcheck::{Abi, Imports};
 use rusqlite::{params, OptionalExtension, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,8 +38,9 @@ pub fn set_superseded(tx: &Transaction, patch_id: i64, at: Option<i64>) -> ApiRe
     Ok(())
 }
 
-/// Store the ABI a patch offers bots. Returns true if it differs from what was stored.
-pub fn set_abi(tx: &Transaction, patch_id: i64, abi: &Abi) -> ApiResult<bool> {
+/// Store the ABI a patch offers bots. Returns true if it differs from what was stored (`build`, this build's,
+/// if nothing was).
+pub fn set_abi(tx: &Transaction, patch_id: i64, abi: &Abi, build: &Abi) -> ApiResult<bool> {
     let text = serde_json::to_string(abi).map_err(ApiError::internal)?;
     let old: Option<Option<String>> = tx
         .query_row(
@@ -53,8 +54,11 @@ pub fn set_abi(tx: &Transaction, patch_id: i64, abi: &Abi) -> ApiResult<bool> {
          ON CONFLICT(patch_id) DO UPDATE SET abi = excluded.abi",
         params![patch_id, text],
     )?;
-    let old: Option<Abi> = old.flatten().and_then(|t| serde_json::from_str(&t).ok());
-    Ok(old.unwrap_or_default() != *abi)
+    let old = old
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Imports>(&t).ok())
+        .map(|old| old.over(build.clone()));
+    Ok(old.as_ref().unwrap_or(build) != abi)
 }
 
 /// Forget every validation on a patch: they are redone (live submissions at once, the others when made
@@ -78,8 +82,9 @@ pub fn record_miss(tx: &Transaction, worker_id: &str, patch: &Patch, until: i64)
     Ok(())
 }
 
-/// The current patch's id and the ABI it offers bots (this build's if it was registered without one).
-pub fn current_abi(tx: &Transaction) -> ApiResult<(Option<i64>, Abi)> {
+/// The current patch's id and the ABI it offers bots (`build`, this build's, if it was registered without
+/// one).
+pub fn current_abi(tx: &Transaction, build: &Abi) -> ApiResult<(Option<i64>, Abi)> {
     let row: Option<(i64, Option<String>)> = tx
         .query_row(
             "SELECT p.id, m.abi FROM patches p LEFT JOIN patch_meta m ON m.patch_id = p.id WHERE p.current = 1",
@@ -88,11 +93,13 @@ pub fn current_abi(tx: &Transaction) -> ApiResult<(Option<i64>, Abi)> {
         )
         .optional()?;
     let Some((id, abi)) = row else {
-        return Ok((None, Abi::default()));
+        return Ok((None, build.clone()));
     };
     let abi = match abi {
-        Some(text) => serde_json::from_str(&text).map_err(ApiError::internal)?,
-        None => Abi::default(),
+        Some(text) => serde_json::from_str::<Imports>(&text)
+            .map_err(ApiError::internal)?
+            .over(build.clone()),
+        None => build.clone(),
     };
     Ok((Some(id), abi))
 }
