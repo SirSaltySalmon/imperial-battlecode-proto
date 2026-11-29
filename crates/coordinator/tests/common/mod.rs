@@ -8,6 +8,8 @@ use http_body_util::BodyExt;
 use ibc_coordinator::config::Config;
 use ibc_coordinator::util::{random_hex, sha256_hex};
 use ibc_coordinator::App;
+use ibc_game::limits::{LanguageRules, Limits};
+use ibc_game::GameInfo;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +18,30 @@ use tower::ServiceExt;
 pub const ADMIN: &str = "admin-secret";
 pub const REG: &str = "reg-secret";
 pub const TRUSTED_REG: &str = "trusted-reg-secret";
+
+/// Memory a bot of the harness's game may have, before its language's row: 64 pages.
+pub const MEMORY_BYTES: i32 = 4 << 20;
+
+/// The game the harness's ladder plays, which is not the shooter: bots import the platform's functions of
+/// module `ibc` and no others, and the `default` and `rust` rows are both x1.
+pub fn game() -> GameInfo {
+    let x1 = |name: &str| LanguageRules {
+        name: name.into(),
+        fuel_milli: 1000,
+        memory_milli: 1000,
+    };
+    GameInfo {
+        limits: Limits {
+            languages: vec![x1("default"), x1("rust")],
+            memory_bytes: MEMORY_BYTES,
+            stack_limit: 1 << 16,
+        },
+        import_module: "ibc",
+        imports: vec!["end_turn", "fuel_remaining", "log"],
+        abi_version: 1,
+        engine_version: "0.0.0",
+    }
+}
 
 pub struct Harness {
     pub app: Arc<App>,
@@ -30,8 +56,8 @@ impl Drop for Harness {
 }
 
 impl Harness {
-    /// Defaults suited to tests: no spot verification, no retry grace, no aging, no background tasks
-    /// (tests call `app.sweep()` themselves).
+    /// Defaults suited to tests: `game()`, no spot verification, no retry grace, no aging, no background
+    /// tasks (tests call `app.sweep()` themselves).
     pub fn new(tune: impl FnOnce(&mut Config)) -> Harness {
         let mut cfg = Config {
             admin_token: ADMIN.into(),
@@ -40,7 +66,7 @@ impl Harness {
             verify_fraction: 0.0,
             retry_grace_ms: 0,
             aging_ms: 0,
-            ..Config::default()
+            ..Config::new(game())
         };
         tune(&mut cfg);
         let dir = std::env::temp_dir().join(format!("ibc-coordinator-test-{}", random_hex(8)));

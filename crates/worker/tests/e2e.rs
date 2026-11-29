@@ -8,6 +8,8 @@ mod common;
 
 use ibc_coordinator::config::Config;
 use ibc_coordinator::App;
+use ibc_game::limits::{LanguageRules, Limits};
+use ibc_game::GameInfo;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -16,6 +18,39 @@ use std::time::{Duration, Instant};
 const ADMIN: &str = "e2e-admin";
 const REG: &str = "e2e-reg";
 const TRUSTED_REG: &str = "e2e-trusted";
+
+/// The shooter as its coordinator describes it (`ibc-coordinator`'s `main.rs` builds this from the engine,
+/// which this platform crate may not depend on): what the upload check needs to accept the reference bots.
+fn shooter() -> GameInfo {
+    let x1 = |name: &str| LanguageRules {
+        name: name.into(),
+        fuel_milli: 1000,
+        memory_milli: 1000,
+    };
+    GameInfo {
+        limits: Limits {
+            languages: vec![x1("cpp"), x1("default"), x1("rust")],
+            memory_bytes: 8 << 20,
+            stack_limit: 1 << 16,
+        },
+        import_module: "ibc",
+        imports: vec![
+            "end_turn",
+            "fuel_remaining",
+            "count",
+            "get",
+            "act",
+            "los",
+            "raycast",
+            "mem_read",
+            "mem_write",
+            "debug_draw",
+            "log",
+        ],
+        abi_version: 1,
+        engine_version: env!("CARGO_PKG_VERSION"),
+    }
+}
 
 struct Coordinator {
     url: String,
@@ -39,7 +74,7 @@ impl Coordinator {
             verify_fraction: 0.25,
             // The test queues its own ranked series.
             ranked_interval_ms: 0,
-            ..Config::default()
+            ..Config::new(shooter())
         };
         // The test polls the public `/metrics` every 20 ms, far past the per-IP limit meant for browsers.
         cfg.moderation.public_per_minute = u32::MAX;

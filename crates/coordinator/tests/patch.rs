@@ -393,13 +393,14 @@ fn bot_with_memory(pages: u64, sections: &str) -> Vec<u8> {
     .unwrap()
 }
 
-/// The built-in ruleset plus a `python` row: three times the fuel, twice the memory.
+/// The harness's game plus a `python` row: three times the fuel, twice the memory.
 fn with_python(c: &mut ibc_coordinator::config::Config) {
-    c.rules.languages.push(ibc_engine::LanguageRules {
+    let python = ibc_game::limits::LanguageRules {
         name: "python".into(),
         fuel_milli: 3000,
         memory_milli: 2000,
-    });
+    };
+    c.game.limits.languages.push(python);
 }
 
 #[tokio::test]
@@ -417,7 +418,7 @@ async fn the_server_decides_the_language_and_the_ruleset_its_allowances() {
         out["message"]
             .as_str()
             .unwrap()
-            .contains("cpp, rust, python"),
+            .contains("accepts: rust, python"),
         "{out}"
     );
     let (status, _) = upload(&h, alpha, "?language=python&fuel_mult=10", bot_wasm("x")).await;
@@ -447,7 +448,7 @@ async fn the_server_decides_the_language_and_the_ruleset_its_allowances() {
     );
 
     // Memory: twice the cap for Python, the plain cap for any other language.
-    let pages = ibc_engine::Ruleset::builtin().memory_bytes as u64 / 65_536;
+    let pages = common::MEMORY_BYTES as u64 / 65_536;
     let big = |tag: &str| bot_with_memory(2 * pages, &format!(r#"(@custom "tag" "{tag}")"#));
     let (status, out) = upload(&h, alpha, "?language=python", big("py")).await;
     assert_eq!(status, StatusCode::CREATED, "{out}");

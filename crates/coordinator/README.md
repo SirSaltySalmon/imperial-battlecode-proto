@@ -4,8 +4,10 @@ The always-on half of the match pipeline: it owns the job queue and hands matche
 over the lease protocol of [`docs/JOBS.md`](../../docs/JOBS.md) (part B, v1), and it owns teams, submissions,
 series, ratings and the ladder. One process, one data directory, no other services.
 
-The coordinator never runs a match and does not link the engine or wasmtime, so it does not have to be
-redeployed when the game changes: the patch is three strings set through the API.
+The coordinator never runs a match and does not link wasmtime, so it does not have to be redeployed when
+the game changes: the patch is three strings set through the API. The library knows the game only as one
+`ibc_game::GameInfo` in its `Config` (languages, memory cap, imports); the binary builds it from the
+engine's built-in rules.
 
 ## Run it on one box
 
@@ -114,9 +116,11 @@ binary as a blob first): `{"engine": .., "ruleset_hash": .., "wasmtime": .., "ru
   what frequent uploads cost. A tournament lock pauses placement as it pauses the scheduler.
 - **Upload validation** is a light parser (`wasmparser`), not the runner: WebAssembly 2.0 plus exception
   handling in the standard (exnref) encoding, as the runner accepts (`wasmcheck::FEATURES`), size cap,
-  initial-memory cap, imports only from `ibc` and the WASI functions the runner provides, exports `_start`
-  and `memory`. The lists in `src/wasmcheck.rs` mirror `ibc_runner::{IBC_IMPORTS, WASI_IMPORTS}`; keep them
-  in sync when the ABI grows. Maps are stored, not parsed: check them with `ibc` first.
+  initial-memory cap, imports only from the game's import module (`ibc` for the shooter) and the WASI
+  functions the runner provides, exports `_start` and `memory`. The game's imports come from its
+  `ibc_game::GameInfo`, which `src/main.rs` builds; the WASI list in `src/wasmcheck.rs` mirrors
+  `ibc_runner::WASI_IMPORTS`, so keep the two in sync. A patch registered with `imports` replaces either list.
+  Maps are stored, not parsed: check them with `ibc` first.
 
 ### Ratings
 

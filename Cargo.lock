@@ -916,6 +916,7 @@ dependencies = [
  "clap",
  "http-body-util",
  "ibc-engine",
+ "ibc-game",
  "ibc-rating",
  "ibc-replay",
  "rand",
@@ -1023,6 +1024,7 @@ version = "0.3.0"
 dependencies = [
  "ctrlc",
  "ibc-coordinator",
+ "ibc-game",
  "serde",
  "serde_json",
  "sha2",
