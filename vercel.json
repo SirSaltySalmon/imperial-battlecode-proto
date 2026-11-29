@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/v1/:path*",
-      "destination": "https://bobby-anthropology-tribe-projectors.trycloudflare.com/v1/:path*"
+      "destination": "https://revised-places-ireland-retailer.trycloudflare.com/v1/:path*"
     },
     { "source": "/((?!v1/|viewer/)[^.]*)", "destination": "/index.html" }
   ]
