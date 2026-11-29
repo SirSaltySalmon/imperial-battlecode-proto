@@ -31,6 +31,8 @@ const SIDES: &[(&str, Side)] = &[
     ("ibc-runner", Platform),
     ("ibc-coordinator", Platform),
     ("ibc-worker", Platform),
+    // The game the platform's own tests play, so they need no real game.
+    ("ibc-testgame", Platform),
     ("ibc-engine", Game),
     ("ibc-abi", Game),
     ("ibc-engine-wasm", Game),
@@ -45,12 +47,7 @@ const SIDES: &[(&str, Side)] = &[
 /// The violations that still exist: (platform package, game or binding package, kind). Remove an entry
 /// when its edge goes, or change its kind from normal to dev when only the tests still need the other
 /// crate; never add one.
-const KNOWN: &[(&str, &str, Kind)] = &[
-    ("ibc-coordinator", "ibc-engine", Kind::Normal),
-    ("ibc-replay", "ibc-engine", Kind::Dev),
-    ("ibc-runner", "ibc-abi", Kind::Dev),
-    ("ibc-runner", "ibc-engine", Kind::Dev),
-];
+const KNOWN: &[(&str, &str, Kind)] = &[("ibc-coordinator", "ibc-engine", Kind::Normal)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {

@@ -1,25 +1,26 @@
 //! Wasm exception handling, in the standard (exnref) encoding C++ bots built with exceptions use: a bot
 //! that throws and catches keeps playing, fuel stays exact across throws and catches (also when the budget
 //! runs out inside a catch handler), an uncaught exception faults only its unit, and the legacy encoding
-//! is refused. The fuel model itself is covered by tests/fuel.rs.
+//! is refused. The fuel model itself is covered by tests/fuel.rs. The bots play the test game
+//! (`ibc-testgame`).
 
-use ibc_engine::{Match, Ruleset};
+use ibc_game::Rules;
 use ibc_replay::Record;
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput};
+use ibc_testgame::{TestGame, TestRules};
 
-const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 const TICKS: u32 = 40;
 /// Longest check-free path of the test bots, in fuel: how far a unit may run past its budget.
 const SLACK: u64 = 64;
 
 /// Throws and catches across calls every turn (see the file). The coordinator's upload check accepts the
-/// same module (crates/coordinator/src/wasmcheck.rs).
-const THROWER: &str = include_str!("../../../fixtures/exceptions/thrower.wat");
-/// The legacy `try`/`catch` encoding, refused here and by the coordinator.
-const LEGACY: &str = include_str!("../../../fixtures/exceptions/legacy.wat");
+/// same module with the shooter's imports (fixtures/exceptions/thrower.wat, crates/coordinator/src/wasmcheck.rs).
+const THROWER: &str = include_str!("fixtures/thrower.wat");
+/// The legacy `try`/`catch` encoding, refused here and, with the shooter's imports, by the coordinator.
+const LEGACY: &str = include_str!("fixtures/legacy.wat");
 
 const IDLE: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (func (export "_start") (loop $l (call $end_turn) (br $l))))"#;
 
@@ -46,13 +47,13 @@ const THROW_SPINNER: &str = r#"(module
       (br $l))))"#;
 
 /// Iterations of `HANDLER_WORKER`'s catch handler, 8 fuel each: about 250k fuel, more than a turn's budget
-/// in a round (100k) and less than in the buy phase (4 x) or on the draft tick (10 x).
+/// on a plain tick (100k) and less than on a burst tick (10 x).
 const HANDLER_LOOPS: u32 = 31_250;
 
 /// Each turn throws `HANDLER_LOOPS`, and its catch handler counts to the thrown number before it writes the
 /// count to stdout and ends its turn.
 const HANDLER_WORKER: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (import "wasi_snapshot_preview1" "fd_write" (func $fd_write (param i32 i32 i32 i32) (result i32)))
   (memory (export "memory") 1)
   (data (i32.const 16) "\00\00\00\00\04\00\00\00")
@@ -76,8 +77,8 @@ const HANDLER_WORKER: &str = r#"(module
 
 /// Writes, every turn, the fuel one throw and catch took (8 bytes): `fuel_remaining` before and after.
 const THROW_COST: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
-  (import "ibc" "fuel_remaining" (func $fuel (result i64)))
+  (import "testgame" "end_turn" (func $end_turn))
+  (import "testgame" "fuel_remaining" (func $fuel (result i64)))
   (import "wasi_snapshot_preview1" "fd_write" (func $fd_write (param i32 i32 i32 i32) (result i32)))
   (memory (export "memory") 1)
   (data (i32.const 16) "\00\00\00\00\08\00\00\00")
@@ -97,7 +98,7 @@ const THROW_COST: &str = r#"(module
 
 /// Plays two turns, then throws an exception nothing catches.
 const UNCAUGHT: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (tag $e (param i32))
   (func (export "_start")
@@ -110,9 +111,9 @@ fn bot(name: &str, wat: &str) -> BotSpec {
 }
 
 fn run(a: BotSpec, b: BotSpec) -> MatchOutput {
-    run_match::<Match>(MatchConfig {
-        rules: Ruleset::builtin(),
-        scenario: MAP.into(),
+    run_match::<TestGame>(MatchConfig {
+        rules: TestRules::builtin(),
+        scenario: String::new(),
         seed: 42,
         bots: [a, b],
         log_limit: 8 << 20,
@@ -181,9 +182,9 @@ fn a_bot_that_throws_and_catches_keeps_playing() {
     }
     assert!(
         out.replay.ticks.iter().any(|t| !t.events.is_empty()),
-        "the thrower moved"
+        "the thrower pushed"
     );
-    ibc_replay::verify::<Match>(&out.replay).unwrap();
+    ibc_replay::verify::<TestGame>(&out.replay).unwrap();
     let again = run(bot("thrower", THROWER), bot("idle", IDLE));
     assert_eq!(out.replay.encode(), again.replay.encode());
     assert_eq!(out.units, again.units);
@@ -251,7 +252,7 @@ fn running_out_of_fuel_inside_a_catch_handler_resumes_there() {
         }
         assert_eq!(iterations.len(), done.len());
         let whole = &iterations[1..];
-        // A buy-phase turn pays for a whole iteration; in a round the handler runs out of fuel and the
+        // A burst turn pays for a whole iteration; on a plain tick the handler runs out of fuel and the
         // iteration is spread over several turns, suspended inside the handler each time...
         assert!(
             whole.iter().any(|it| it.1 == 1),
@@ -311,13 +312,13 @@ fn an_uncaught_exception_faults_only_its_unit() {
     for (id, u) in out.units.iter().enumerate().filter(|(_, u)| u.team == 1) {
         assert!(!u.faulted && u.turns == TICKS as u64, "unit {id}");
     }
-    ibc_replay::verify::<Match>(&out.replay).unwrap();
+    ibc_replay::verify::<TestGame>(&out.replay).unwrap();
 }
 
 #[test]
 fn only_the_standard_encoding_is_accepted() {
-    ibc_runner::check_wasm::<Match>(&wat::parse_str(THROWER).unwrap()).unwrap();
-    let err = ibc_runner::check_wasm::<Match>(&wat::parse_str(LEGACY).unwrap()).unwrap_err();
+    ibc_runner::check_wasm::<TestGame>(&wat::parse_str(THROWER).unwrap()).unwrap();
+    let err = ibc_runner::check_wasm::<TestGame>(&wat::parse_str(LEGACY).unwrap()).unwrap_err();
     let err = format!("{err:#}");
     assert!(
         err.contains("invalid wasm") && err.contains("legacy_exceptions feature required"),

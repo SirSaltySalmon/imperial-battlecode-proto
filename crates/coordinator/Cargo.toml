@@ -32,6 +32,8 @@ argon2 = "0.5"
 clap = { version = "4", features = ["derive", "env"] }
 
 [dev-dependencies]
+# tests/replay_views.rs serves replays of a game of its own.
+ibc-testgame = { workspace = true }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 wat = "1"

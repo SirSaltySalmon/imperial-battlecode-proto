@@ -3,7 +3,8 @@
 //! where the budget was not kept, instead of silently miscounting fuel in matches.
 
 use super::*;
-use ibc_engine::{Map, Match, Ruleset};
+use ibc_game::Rules;
+use ibc_testgame::{TestGame, TestRules, FUEL_DRAW};
 
 /// Longest check-free path of the bots below, in fuel (about 9; the margin allows for operator costs).
 const PATH: u64 = 16;
@@ -19,7 +20,7 @@ const SPIN: &str = r#"(module
 /// Calls `end_turn`, then counts to 2000 (a burst of about 16,000 fuel), forever. A burst spans as many
 /// turns as it needs, so turns end both in `end_turn` and in out-of-fuel suspensions.
 const BURSTS: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (func (export "_start") (local $j i32)
     (loop $turn
@@ -30,10 +31,10 @@ const BURSTS: &str = r#"(module
         (br_if $count (i32.lt_u (local.get $j) (i32.const 2000))))
       (br $turn))))"#;
 
-/// One `debug_draw` per turn, forever.
+/// One `draw` per turn, forever.
 const DRAWER: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
-  (import "ibc" "debug_draw" (func $draw (param i32 i32 i32 i32 i32 i32) (result i32)))
+  (import "testgame" "end_turn" (func $end_turn))
+  (import "testgame" "draw" (func $draw (param i32 i32 i32 i32 i32 i32) (result i32)))
   (memory (export "memory") 1)
   (func (export "_start")
     (loop $l
@@ -43,7 +44,7 @@ const DRAWER: &str = r#"(module
 
 /// One `random_get` of 4096 bytes per turn, forever.
 const RANDOMS: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (import "wasi_snapshot_preview1" "random_get" (func $random (param i32 i32) (result i32)))
   (memory (export "memory") 1)
   (func (export "_start")
@@ -59,21 +60,21 @@ const BUDGETS: &[u64] = &[100_000, 1_000, 250_000, 40_000, 3, 7, 60_000, 1, 2_00
 const BROKEN: &str = "fuel read or re-armed between polls is no longer exact: re-check the SAFETY argument of \
                       `UnitVm::store_mut` against this Wasmtime";
 
-fn unit_vm(wat: &str) -> UnitVm<Match> {
+fn unit_vm(wat: &str) -> UnitVm<TestGame> {
     let env = crate::host().unwrap();
     let module = Module::new(&env.engine, wat::parse_str(wat).unwrap()).unwrap();
-    let map = Map::parse(include_str!("../../../../maps/crossfire.ibcmap")).unwrap();
-    let rules = Ruleset::builtin();
-    let (memory, stack) = (rules.memory_bytes as usize, rules.stack_limit as u32);
-    let game = Arc::new(Mutex::new(Match::new(rules, map, 1)));
-    let linker = crate::linker::<Match>(env).unwrap();
+    let rules = TestRules::builtin();
+    let limits = rules.limits();
+    let game = Arc::new(Mutex::new(TestGame::new(rules, "", 1).unwrap()));
+    let linker = crate::linker::<TestGame>(env).unwrap();
+    let (memory, stack) = (limits.memory_bytes as usize, limits.stack_limit);
     UnitVm::new(&env.engine, linker, &module, game, 0, 1, 1 << 10, memory, stack).unwrap()
 }
 
 /// Runs one turn per budget and checks each against the fuel model (module docs): a turn runs at most one
 /// check-free path past its allowance, a turn that ran out of fuel used at least its allowance, and the
 /// overshoot is the debt the next turn starts with. Returns the fuel used and how each turn ended.
-fn run_checked(vm: &mut UnitVm<Match>, budgets: &[u64]) -> Vec<(u64, bool)> {
+fn run_checked(vm: &mut UnitVm<TestGame>, budgets: &[u64]) -> Vec<(u64, bool)> {
     let mut debt = 0;
     let mut turns = Vec::new();
     for (i, &budget) in budgets.iter().enumerate() {
@@ -132,7 +133,7 @@ fn end_turn_and_out_of_fuel_suspensions_mix() {
 #[test]
 fn a_fee_above_every_budget_delays_the_call_and_never_blocks_it() {
     let mut vm = unit_vm(DRAWER);
-    let (budget, turns) = (ibc_abi::FUEL_DEBUG / 3, 60);
+    let (budget, turns) = (FUEL_DRAW / 3, 60);
     let (mut used, mut drawn) = (0, 0);
     for _ in 0..turns {
         let turn = vm.run_turn(budget);
@@ -143,19 +144,13 @@ fn a_fee_above_every_budget_delays_the_call_and_never_blocks_it() {
     // Each drawing takes what is left of its turn and pays the rest over the turns after.
     assert!(drawn >= turns / 8, "only {drawn} drawings in {turns} turns");
     // Every drawing paid its fee in full, and at most one fee is still owed at the end.
-    assert!(
-        used >= drawn * ibc_abi::FUEL_DEBUG,
-        "{drawn} drawings for {used} fuel"
-    );
-    assert!(
-        used <= turns * budget + ibc_abi::FUEL_DEBUG + PATH,
-        "used {used}"
-    );
+    assert!(used >= drawn * FUEL_DRAW, "{drawn} drawings for {used} fuel");
+    assert!(used <= turns * budget + FUEL_DRAW + PATH, "used {used}");
 }
 
 #[test]
 fn a_wasi_fee_is_paid_at_once_and_an_overrun_is_owed() {
-    let fee = 4096 / 8 * ibc_abi::FUEL_RANDOM;
+    let fee = 4096 / 8 * TestGame::FUEL_RANDOM;
     let mut vm = unit_vm(RANDOMS);
     // On a budget that covers the fee, it is paid within the turn, which ends in `end_turn`.
     let first = vm.run_turn(100_000);

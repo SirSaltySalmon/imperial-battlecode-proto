@@ -1,18 +1,30 @@
-use ibc_engine::{Input, Map, Match, Ruleset};
+//! The replay container on a game it knows nothing of: matches of the test game (`ibc-testgame`) recorded
+//! with scripted inputs, encoded, redacted and verified. What the shooter's inputs look like in a replay is
+//! tested where the two meet, in ibc-cli's tests/shooter_replay.rs.
+
 use ibc_replay::*;
+use ibc_testgame::{Input, TestGame, TestRules, ERR_REFUSED, LIMITS_RULES, MATCH_RULES};
 
-const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
+const SCENARIO: &str = "width = 60\n";
 
-/// The shooter's input behind a recorded event, if it is one.
-fn input(e: &Event) -> Option<Input> {
+/// The test game's input behind a recorded event, if it is one, with its unit.
+fn input(e: &Event) -> Option<(u32, Input)> {
     match e {
-        Event::Input { unit, data, .. } => Some(Input::decode(*unit, data).unwrap()),
+        Event::Input { unit, data, .. } => Some((*unit, Input::decode(data).unwrap())),
         Event::Fault(_) => None,
     }
 }
 
+/// The unit of a recorded stash.
+fn stasher(e: &Event) -> Option<u32> {
+    match input(e)? {
+        (unit, Input::Stash(..)) => Some(unit),
+        (_, Input::Push(_)) => None,
+    }
+}
+
 fn verify(r: &Replay) -> Result<(), String> {
-    ibc_replay::verify::<Match>(r)
+    ibc_replay::verify::<TestGame>(r)
 }
 
 fn header() -> Header {
@@ -24,45 +36,38 @@ fn header() -> Header {
         memory_multiplier: 1.0,
     };
     Header {
-        engine_version: ibc_engine::ENGINE_VERSION.into(),
-        ruleset_hash: hash_hex(Ruleset::builtin().hash()),
-        scenario_hash: hash_hex(Map::parse(MAP).unwrap().hash()),
-        scenario: MAP.into(),
+        engine_version: TestGame::ENGINE_VERSION.into(),
+        ruleset_hash: hash_hex(TestRules::builtin().hash()),
+        scenario_hash: hash_hex(TestGame::scenario_hash(SCENARIO).unwrap()),
+        scenario: SCENARIO.into(),
         seed: 7,
         wasmtime_version: String::new(),
-        abi_version: ibc_engine::abi::ABI_VERSION,
+        abi_version: TestGame::ABI_VERSION,
         bots: [bot("a"), bot("b")],
         result: MatchResult { winner: None, score: [0, 0], ticks: 0, finished: false },
-        team_size: Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7).unit_count() / 2,
+        team_size: TestGame::new(TestRules::builtin(), SCENARIO, 7).unwrap().unit_count() / 2,
         redacted: [false, false],
-        rules: HeaderRules::of(&Ruleset::builtin()),
+        rules: HeaderRules::of(&TestRules::builtin()),
     }
 }
 
-/// Drive a match with scripted inputs (no bots) and record it.
+/// Drive a match with scripted inputs (no bots) and record it. Every unit pushes every tick, also too far on
+/// every third tick (refused), stashes every fifth tick and draws; unit 1 faults in tick 3.
 fn record(ticks: u32) -> Replay {
-    use ibc_engine::abi::Host;
-    let mut m = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
+    let mut m = TestGame::new(TestRules::builtin(), SCENARIO, 7).unwrap();
     let mut w = ReplayWriter::new(header());
     for t in 0..ticks {
         for unit in m.turn_order() {
-            m.act(unit, ibc_engine::abi::A_MOVE, ((t * 997 + unit * 13) % 65536) as i32, 200, 0);
-            if t % 5 == 0 {
-                m.mem_write(unit, ibc_engine::abi::MEM_TEAM, unit, &[t as u8, unit as u8]);
+            m.push(unit, ((t * 997 + unit * 13) % 17) as i32 - 8);
+            if t % 3 == 0 {
+                assert_eq!(m.push(unit, 9), ERR_REFUSED);
             }
-            m.debug_draw(unit, ibc_engine::abi::DEBUG_LINE, 0, 0, t as i32, unit as i32, 0xff0000);
+            if t % 5 == 0 {
+                m.stash(unit, unit, &[t as u8, unit as u8]);
+            }
+            m.draw((unit, 1, 0, 0, t as i32, unit as i32, 0xff0000));
             let team = m.unit_team(unit) as usize;
-            w.record(
-                team,
-                Record::Log {
-                    unit,
-                    text: format!(
-                        "t{t} u{unit}
-"
-                    )
-                    .into_bytes(),
-                },
-            );
+            w.record(team, Record::Log { unit, text: format!("t{t} u{unit}\n").into_bytes() });
             w.record(team, Record::Fuel { unit, used: 1000 + t as u64, out_of_fuel: t % 7 == 0 });
         }
         if t == 3 {
@@ -124,6 +129,15 @@ fn verify_rejects_tampering() {
     let mut r = good.clone();
     r.header.ruleset_hash = hash_hex(1);
     assert!(verify(&r).unwrap_err().contains("ruleset"));
+
+    // So is a dropped fault: whether a unit faulted is part of the world.
+    let mut r = good.clone();
+    r.ticks[3].events.retain(|e| !matches!(e, Event::Fault(_)));
+    assert!(verify(&r).is_err());
+
+    let mut r = good;
+    r.header.scenario = "width = 61\n".into();
+    assert!(verify(&r).unwrap_err().contains("scenario hash mismatch"));
 }
 
 #[test]
@@ -151,11 +165,11 @@ fn an_input_the_game_would_not_have_recorded_fails_verification() {
     };
     fails(RecordedInput { unit: 0, private: false, data: vec![7] }, "tag 7");
     // Only accepted inputs are recorded, so one the game refuses means the replay diverged.
-    fails(Input::Act { unit: 0, kind: 999, a: 0, b: 0, c: 0 }.into_recorded(), "refused");
-    // Privacy is the game's to say: a memory write marked public would survive redaction.
-    let mut write = Input::MemWrite { unit: 0, scope: ibc_engine::abi::MEM_TEAM, off: 0, data: vec![1] }.into_recorded();
-    write.private = false;
-    fails(write, "a memory write recorded as public");
+    fails(Input::Push(9).record(0), "refused");
+    // Privacy is the game's to say: a stash marked public would survive redaction.
+    let mut stash = Input::Stash(0, vec![1]).record(0);
+    stash.private = false;
+    fails(stash, "a stash recorded as public");
 }
 
 #[test]
@@ -184,36 +198,38 @@ fn header_rules_round_trip() {
     let back = Replay::decode(&r.encode()).unwrap();
     let rules = back.header.rules.as_ref().expect("header carries the rules");
     let names: Vec<&str> = rules.0.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["core", "weapons", "abilities", "economy"]);
-    assert_eq!(rules.parse::<Ruleset>().unwrap().hash(), Ruleset::builtin().hash());
-    assert_eq!(back.rules::<Ruleset>().unwrap().hash(), Ruleset::builtin().hash());
+    assert_eq!(names, ["match", "limits"]);
+    assert_eq!(rules.parse::<TestRules>().unwrap().hash(), TestRules::builtin().hash());
+    assert_eq!(back.rules::<TestRules>().unwrap().hash(), TestRules::builtin().hash());
 
     // Header rules are what re-simulation uses: a changed rule that the header hash agrees with is accepted
     // even though this build's built-in rules differ...
     let mut changed = back.clone();
     let h = changed.header.rules.as_mut().unwrap();
-    let core = &mut h.0[0].text;
-    *core = core.replace("sense_radius = 1536", "sense_radius = 1600");
-    let other = h.parse::<Ruleset>().unwrap();
-    assert_ne!(other.hash(), Ruleset::builtin().hash());
+    let source = &mut h.0[0].text;
+    *source = source.replace("max_step = 8", "max_step = 9");
+    let other = h.parse::<TestRules>().unwrap();
+    assert_ne!(other.hash(), TestRules::builtin().hash());
     changed.header.ruleset_hash = hash_hex(other.hash());
-    assert_eq!(changed.rules::<Ruleset>().unwrap().hash(), other.hash());
+    assert_eq!(changed.rules::<TestRules>().unwrap().hash(), other.hash());
     // ...but rules that do not hash to the header's ruleset hash are not.
-    changed.header.ruleset_hash = hash_hex(Ruleset::builtin().hash());
-    assert!(changed.rules::<Ruleset>().unwrap_err().contains("ruleset mismatch"));
+    changed.header.ruleset_hash = hash_hex(TestRules::builtin().hash());
+    assert!(changed.rules::<TestRules>().unwrap_err().contains("ruleset mismatch"));
     // Nor are sources the game cannot read.
     changed.header.rules.as_mut().unwrap().0.pop();
-    assert!(changed.rules::<Ruleset>().unwrap_err().contains("do not parse"));
+    assert!(changed.rules::<TestRules>().unwrap_err().contains("do not parse"));
 
-    // Without header rules the reader falls back to its built-in ruleset.
+    // Without header rules the reader falls back to its built-in rules.
     let mut old = back;
     old.header.rules = None;
     verify(&old).unwrap();
 
-    // A ruleset edited after parsing has no trustworthy source.
-    let mut edited = Ruleset::builtin();
-    edited.core.max_ticks += 1;
+    // Rules edited after parsing have no trustworthy source; rules parsed from other texts do.
+    let mut edited = TestRules::builtin();
+    edited.ticks += 1;
     assert!(HeaderRules::of(&edited).is_none());
+    let longer = TestRules::parse(&MATCH_RULES.replace("ticks = 200", "ticks = 201"), LIMITS_RULES).unwrap();
+    assert_eq!(HeaderRules::of(&longer).unwrap().parse::<TestRules>().unwrap().hash(), edited.hash());
 }
 
 #[test]
@@ -224,13 +240,12 @@ fn records_do_not_change_state_hashes() {
         t.private = Default::default();
     }
     verify(&bare).unwrap();
-    // Debug drawings in the engine are not state either.
-    use ibc_engine::abi::Host;
-    let mut a = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
-    let mut b = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
+    // Debug drawings in the game are not state either.
+    let mut a = TestGame::new(TestRules::builtin(), SCENARIO, 7).unwrap();
+    let mut b = TestGame::new(TestRules::builtin(), SCENARIO, 7).unwrap();
     for _ in 0..30 {
         for unit in a.turn_order() {
-            a.debug_draw(unit, ibc_engine::abi::DEBUG_DOT, 5, 6, 7, 8, 0x00ff00);
+            a.draw((unit, 2, 5, 6, 7, 8, 0x00ff00));
         }
         assert_eq!(a.state_hashes(), b.state_hashes());
         a.step();
@@ -242,20 +257,20 @@ fn records_do_not_change_state_hashes() {
 #[test]
 fn redacted_replays_verify() {
     let full = record(80);
-    let mem_writes = |r: &Replay, team: usize| {
+    let stashes = |r: &Replay, team: usize| {
         r.ticks
             .iter()
             .flat_map(|t| &t.events)
-            .filter(|e| matches!(input(e), Some(Input::MemWrite { unit, .. }) if r.header.unit_team(unit) == team))
+            .filter(|e| stasher(e).is_some_and(|unit| r.header.unit_team(unit) == team))
             .count()
     };
-    // The shooter's memory writes are its private inputs, its actions public.
+    // The test game's stashes are its private inputs, its pushes public.
     for e in full.ticks.iter().flat_map(|t| &t.events) {
         if let Event::Input { private, .. } = e {
-            assert_eq!(*private, matches!(input(e), Some(Input::MemWrite { .. })));
+            assert_eq!(*private, stasher(e).is_some());
         }
     }
-    assert!(mem_writes(&full, 0) > 0 && mem_writes(&full, 1) > 0);
+    assert!(stashes(&full, 0) > 0 && stashes(&full, 1) > 0);
     for keep in [Keep::Team(0), Keep::Team(1), Keep::None, Keep::Both] {
         let view = full.view(keep);
         let back = Replay::decode(&view.encode()).unwrap();
@@ -265,7 +280,7 @@ fn redacted_replays_verify() {
             let kept = keep == Keep::Both || keep == Keep::Team(team);
             assert_eq!(back.header.redacted[team], !kept);
             assert_eq!(back.header.bots[team].sha256.is_empty(), !kept, "module identity");
-            assert_eq!(mem_writes(&back, team) > 0, kept, "{keep:?} team {team}");
+            assert_eq!(stashes(&back, team) > 0, kept, "{keep:?} team {team}");
             assert_eq!(back.ticks.iter().any(|t| !t.private[team].is_empty()), kept);
             assert_eq!(back.ticks.iter().all(|t| t.hashes.memory[team] == 0), !kept);
         }
@@ -289,10 +304,10 @@ fn tampering_with_a_kept_memory_write_fails() {
             Event::Input { private: true, data, .. } => Some(data),
             _ => None,
         })
-        // The last one: team memory is zeroed at round start, so a write before it may leave no trace.
+        // The last one: a later stash over the same bytes would leave no trace of a change to an earlier one.
         .last()
-        .expect("team B memory write");
-    // The written bytes are the end of the input.
+        .expect("team B stash");
+    // The stashed bytes are the end of the input.
     *write.last_mut().unwrap() ^= 0x55;
     assert!(verify(&r).unwrap_err().contains("team B memory hash"));
 
@@ -309,17 +324,17 @@ fn tampering_with_a_kept_memory_write_fails() {
 
 #[test]
 fn records_json_lists_only_kept_teams() {
-    // The first accepted team-memory write is on tick 10: ticks 0 and 5 are the draft and the buy phase.
+    // The first stashes are on tick 0.
     let full = record(11);
     let json = |r: &Replay, private_inputs| -> serde_json::Value {
-        serde_json::from_str(&records_json::<Match>(r, private_inputs).unwrap()).unwrap()
+        serde_json::from_str(&records_json::<TestGame>(r, private_inputs).unwrap()).unwrap()
     };
     let all = json(&full, true);
     assert!(!all["logs"].as_array().unwrap().is_empty());
-    // A memory write as `ibc replay records` has always listed it: tick, unit, scope, offset, hex bytes.
+    // A private input after its tick and unit, with the fields the game gives it: kind, offset, hex bytes.
     let row = all["mem"][0].as_array().unwrap();
-    assert_eq!((row.len(), &row[0], &row[2]), (5, &serde_json::json!(10), &serde_json::json!(ibc_engine::abi::MEM_TEAM)));
-    assert!(row[1].is_u64() && row[3].is_u64() && row[4].as_str().unwrap().starts_with("0a"), "{row:?}");
+    assert_eq!((row.len(), &row[0], &row[2]), (5, &serde_json::json!(0), &serde_json::json!("stash")));
+    assert!(row[1].is_u64() && row[3].is_u64() && row[4].as_str().unwrap().starts_with("00"), "{row:?}");
     let none = json(&full.view(Keep::None), true);
     for key in ["logs", "fuel", "draws", "mem"] {
         assert!(none[key].as_array().unwrap().is_empty(), "{key}");
@@ -330,70 +345,27 @@ fn records_json_lists_only_kept_teams() {
     // A private input the game cannot read is an error, not a silent gap.
     let mut bad = full.clone();
     bad.ticks[2].events.push(Event::Input { unit: 1, private: true, data: vec![9] });
-    assert!(records_json::<Match>(&bad, true).unwrap_err().contains("unit 1 in tick 2"));
-}
-
-#[test]
-fn refused_calls_leave_no_input_and_writes_are_kept_once_per_team_and_scope() {
-    use ibc_engine::abi::*;
-    let mut m = Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7);
-    let team_b = m.unit_count() / 2;
-    // The draft tick: moves and team memory are refused, and so is a bad scope or range.
-    assert_eq!(m.act(0, A_MOVE, 0, 100, 0), ERR_NOT_ALLOWED);
-    assert_eq!(m.mem_write(0, MEM_TEAM, 0, &[1; 1 << 20]), ERR_NOT_ALLOWED);
-    assert_eq!(m.mem_write(0, 9, 0, &[1]), ERR_BAD_ARG);
-    assert_eq!(m.mem_write(0, MEM_DRAFT, 1020, &[1; 8]), ERR_OUT_OF_RANGE);
-    assert!(m.take_inputs().is_empty());
-    // Three writes of team A become one input over their span, under the unit that wrote last.
-    assert_eq!(m.mem_write(0, MEM_DRAFT, 8, &[1, 2, 3]), OK);
-    assert_eq!(m.mem_write(1, MEM_DRAFT, 4, &[9]), OK);
-    assert_eq!(m.mem_write(0, MEM_DRAFT, 9, &[7]), OK);
-    assert_eq!(m.mem_write(team_b, MEM_DRAFT, 0, &[5]), OK);
-    assert_eq!(m.act(0, A_DRAFT, 1, 0, 0), OK);
-    let draft = |unit, off, data: &[u8]| Input::MemWrite { unit, scope: MEM_DRAFT, off, data: data.to_vec() };
-    assert_eq!(
-        m.take_inputs(),
-        [
-            Input::Act { unit: 0, kind: A_DRAFT, a: 1, b: 0, c: 0 },
-            draft(0, 4, &[9, 0, 0, 0, 1, 7, 3]),
-            draft(team_b, 0, &[5])
-        ]
-    );
-    assert!(m.take_inputs().is_empty());
-
-    // In the action phase a unit gets MAX_ACTS accepted actions a tick; the rest are refused and not kept.
-    while !m.world.in_action() {
-        m.step();
-    }
-    for i in 0..ibc_engine::MAX_ACTS {
-        assert_eq!(m.act(0, A_MOVE, i as i32, 100, 0), OK);
-    }
-    assert_eq!(m.act(0, A_FACE, 0, 0, 0), ERR_NOT_ALLOWED);
-    assert_eq!(m.act(2, A_FACE, 0, 0, 0), OK, "the cap is per unit");
-    assert_eq!(m.take_inputs().len(), ibc_engine::MAX_ACTS as usize + 1);
-    m.step();
-    assert_eq!(m.act(0, A_FACE, 0, 0, 0), OK, "and per tick");
+    assert!(records_json::<TestGame>(&bad, true).unwrap_err().contains("unit 1 in tick 2"));
 }
 
 #[test]
 fn a_recorded_match_keeps_only_accepted_inputs_and_simulating_keeps_none() {
     let r = record(40);
-    // Tick 0 is the draft: every move and team-memory write of `record` is refused there.
-    assert!(r.ticks[0].events.is_empty(), "{:?}", r.ticks[0].events);
+    let max_step = TestRules::builtin().max_step;
     for (i, t) in r.ticks.iter().enumerate() {
-        let mut writes: Vec<(usize, u32)> = t
+        let pushes: Vec<(u32, i32)> = t
             .events
             .iter()
-            .filter_map(|e| match input(e) {
-                Some(Input::MemWrite { unit, scope, .. }) => Some((r.header.unit_team(unit), scope)),
-                _ => None,
+            .filter_map(|e| match input(e)? {
+                (unit, Input::Push(d)) => Some((unit, d)),
+                (_, Input::Stash(..)) => None,
             })
             .collect();
-        let n = writes.len();
-        writes.dedup();
-        assert_eq!(writes.len(), n, "tick {i}: more than one write per team and scope");
-        assert_eq!(n > 0, i % 5 == 0 && i >= 10, "tick {i}");
+        // One push per unit and tick: none of the refused ones, and none of unit 1 after its fault.
+        let units = if i <= 3 { 6 } else { 5 };
+        assert_eq!(pushes.len(), units, "tick {i}: {pushes:?}");
+        assert!(pushes.iter().all(|&(u, d)| d.unsigned_abs() <= max_step && (i <= 3 || u != 1)), "tick {i}");
     }
-    let mut m = r.simulate::<Match>(|_| {}).unwrap();
-    assert!(m.take_inputs().is_empty(), "re-simulation keeps no copy of the inputs");
+    let mut m = r.simulate::<TestGame>(|_| {}).unwrap();
+    assert!(m.take_recorded().is_empty(), "re-simulation keeps no copy of the inputs");
 }

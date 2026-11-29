@@ -1,16 +1,18 @@
-//! Fuel, fault and determinism semantics of the runner, checked with tiny hand-written WAT bots.
+//! Fuel, fault and determinism semantics of the runner, checked with tiny hand-written WAT bots playing the
+//! test game (`ibc-testgame`).
 
-use ibc_engine::{Match, Ruleset};
+use ibc_game::{Game, Rules};
+use ibc_replay::{Event, Summary};
 use ibc_runner::{run_match, scaled_budget, BotSpec, MatchConfig, MatchOutput};
+use ibc_testgame::{TestGame, TestRules, ERR_BAD_ARG, ERR_BAD_PTR, ERR_TOO_SMALL, FUEL_READ, RECORD};
 
-const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 const TICKS: u32 = 40;
 /// Longest check-free path of the test bots, in fuel: how far a unit may run past its budget.
 const SLACK: u64 = 64;
 
 /// Ends its turn immediately, forever.
 const IDLE: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (func (export "_start") (loop $l (call $end_turn) (br $l))))"#;
 
@@ -29,33 +31,34 @@ const SPINNER: &str = r#"(module
           (drop (call $fd_write (i32.const 1) (i32.const 16) (i32.const 1) (i32.const 32)))))
       (br $l))))"#;
 
-/// Calls `ibc.get(T_SELF)` in a tight loop and logs one byte after every call. Never calls end_turn.
+/// Calls `testgame.read` of unit 0 in a tight loop and logs one byte after every call. Never calls end_turn.
 const GETTER: &str = r#"(module
-  (import "ibc" "get" (func $get (param i32 i32 i32 i32) (result i32)))
-  (import "ibc" "log" (func $log (param i32 i32) (result i32)))
+  (import "testgame" "read" (func $read (param i32 i32 i32) (result i32)))
+  (import "testgame" "log" (func $log (param i32 i32) (result i32)))
   (memory (export "memory") 1)
   (data (i32.const 8) "\n")
   (func (export "_start")
     (loop $l
-      (drop (call $get (i32.const 1) (i32.const 0) (i32.const 1024) (i32.const 512)))
+      (drop (call $read (i32.const 0) (i32.const 1024) (i32.const 512)))
       (drop (call $log (i32.const 8) (i32.const 1)))
       (br $l))))"#;
 
 /// Plays two turns, then hits `unreachable`.
 const CRASHER: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (func (export "_start")
     (call $end_turn)
     (call $end_turn)
     (unreachable)))"#;
 
-/// Moves every tick (so the replay has inputs), checks `fuel_remaining` and uses the WASI shim.
+/// Pushes every tick and stashes the clock (so the replay has public and private inputs), checks
+/// `fuel_remaining` and uses the WASI shim. Traps if the game refuses an input.
 const MOVER: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
-  (import "ibc" "act" (func $act (param i32 i32 i32 i32) (result i32)))
-  (import "ibc" "fuel_remaining" (func $fuel (result i64)))
-  (import "ibc" "mem_write" (func $mem_write (param i32 i32 i32 i32) (result i32)))
+  (import "testgame" "end_turn" (func $end_turn))
+  (import "testgame" "push" (func $push (param i32) (result i32)))
+  (import "testgame" "fuel_remaining" (func $fuel (result i64)))
+  (import "testgame" "stash" (func $stash (param i32 i32 i32) (result i32)))
   (import "wasi_snapshot_preview1" "random_get" (func $random (param i32 i32) (result i32)))
   (import "wasi_snapshot_preview1" "clock_time_get" (func $clock (param i32 i64 i32) (result i32)))
   (memory (export "memory") 1)
@@ -64,49 +67,23 @@ const MOVER: &str = r#"(module
       (drop (call $random (i32.const 64) (i32.const 4)))
       (drop (call $clock (i32.const 0) (i64.const 0) (i32.const 72)))
       (local.set $before (call $fuel))
-      ;; A_MOVE with a random angle, speed 300
-      (drop (call $act (i32.const 1) (i32.and (i32.load (i32.const 64)) (i32.const 65535)) (i32.const 300) (i32.const 0)))
-      ;; the act must have cost at least FUEL_ACT (20) of this turn's budget
-      (if (i64.gt_s (call $fuel) (i64.sub (local.get $before) (i64.const 20))) (then (unreachable)))
+      ;; a random push of -8 to 7
+      (if (call $push (i32.sub (i32.and (i32.load (i32.const 64)) (i32.const 15)) (i32.const 8))) (then (unreachable)))
+      ;; the push must have cost at least FUEL_PUSH (11) of this turn's budget
+      (if (i64.gt_s (call $fuel) (i64.sub (local.get $before) (i64.const 11))) (then (unreachable)))
       ;; share the clock with the team
-      (drop (call $mem_write (i32.const 0) (i32.const 0) (i32.const 72) (i32.const 8)))
+      (if (call $stash (i32.const 0) (i32.const 72) (i32.const 8)) (then (unreachable)))
       (call $end_turn)
       (br $l))))"#;
-
-/// On its first turn (the draft tick) checks what the memory calls return: for a read the engine answers
-/// before the pointer is looked at, for a write the pointer comes first. Then writes draft memory in two
-/// calls and reads it back. Traps if any result is not the expected one.
-const MEMCHECK: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
-  (import "ibc" "mem_read" (func $read (param i32 i32 i32 i32) (result i32)))
-  (import "ibc" "mem_write" (func $write (param i32 i32 i32 i32) (result i32)))
-  (memory (export "memory") 1)
-  (data (i32.const 100) "\01\02\03\04")
-  (func $expect (param $got i32) (param $want i32)
-    (if (i32.ne (local.get $got) (local.get $want)) (then unreachable)))
-  (func (export "_start")
-    ;; 4 GiB from draft memory: out of range, and nothing that size is allocated
-    (call $expect (call $read (i32.const 1) (i32.const 0) (i32.const 0) (i32.const -1)) (i32.const 6))
-    ;; an unknown scope is refused before the bad pointer is noticed
-    (call $expect (call $read (i32.const 7) (i32.const 0) (i32.const -16) (i32.const 16)) (i32.const 1))
-    (call $expect (call $read (i32.const 1) (i32.const 0) (i32.const -16) (i32.const 16)) (i32.const 8))
-    (call $expect (call $write (i32.const 7) (i32.const 0) (i32.const -16) (i32.const 16)) (i32.const 8))
-    ;; team memory is not writable in the draft
-    (call $expect (call $write (i32.const 0) (i32.const 0) (i32.const 100) (i32.const 4)) (i32.const 4))
-    (call $expect (call $write (i32.const 1) (i32.const 4) (i32.const 100) (i32.const 2)) (i32.const 0))
-    (call $expect (call $write (i32.const 1) (i32.const 6) (i32.const 102) (i32.const 2)) (i32.const 0))
-    (call $expect (call $read (i32.const 1) (i32.const 4) (i32.const 200) (i32.const 4)) (i32.const 0))
-    (call $expect (i32.load (i32.const 200)) (i32.const 0x04030201))
-    (loop $l (call $end_turn) (br $l))))"#;
 
 fn bot(name: &str, wat: &str) -> BotSpec {
     BotSpec::new(name, wat::parse_str(wat).unwrap())
 }
 
 fn run(a: BotSpec, b: BotSpec) -> MatchOutput {
-    run_match::<Match>(MatchConfig {
-        rules: Ruleset::builtin(),
-        scenario: MAP.into(),
+    run_match::<TestGame>(MatchConfig {
+        rules: TestRules::builtin(),
+        scenario: String::new(),
         seed: 42,
         bots: [a, b],
         log_limit: 8 << 20,
@@ -116,17 +93,23 @@ fn run(a: BotSpec, b: BotSpec) -> MatchOutput {
     .unwrap()
 }
 
-/// Sum of the engine's budgets over the ticks of the run, for a unit that is scheduled every tick.
+/// Sum of the game's budgets over the ticks of the run, for a unit that is scheduled every tick.
 fn granted_per_unit(out: &MatchOutput, unit: usize) -> u64 {
     assert_eq!(out.units[unit].turns, TICKS as u64, "unit {unit} should be scheduled every tick");
     out.units[unit].fuel_granted
+}
+
+/// The largest budget of a turn: a burst tick's.
+fn burst() -> u64 {
+    let rules = TestRules::builtin();
+    rules.fuel * rules.burst_x
 }
 
 #[test]
 fn spinner_uses_exactly_its_budget_and_resumes() {
     let out = run(bot("spinner", SPINNER), bot("idle", IDLE));
     assert_eq!(out.summary.ticks, TICKS, "match advances although team A never ends a turn");
-    let per_tick = scaled_budget(100_000, 1.0).unwrap();
+    let per_tick = scaled_budget(TestRules::builtin().fuel, 1.0).unwrap();
     for (id, u) in out.units.iter().enumerate() {
         if u.team != 0 {
             assert_eq!(u.out_of_fuel_turns, 0);
@@ -155,7 +138,7 @@ fn spinner_uses_exactly_its_budget_and_resumes() {
     assert_eq!(fuel.out_of_fuel_turns, fuel.turns);
     assert!(fuel.total >= fuel.granted && fuel.total <= fuel.granted + 5 * SLACK);
     // Every spinner turn uses its whole budget, less what the turn before ran over (at most one check-free
-    // path), and the smallest budget is an action tick's.
+    // path), and the smallest budget is a plain tick's.
     assert!(
         fuel.turn_p50 + SLACK >= per_tick
             && fuel.turn_p50 <= fuel.turn_p90
@@ -168,11 +151,11 @@ fn spinner_uses_exactly_its_budget_and_resumes() {
 
 #[test]
 fn every_turn_is_capped_at_its_budget() {
-    // Budgets differ per phase (first tick x10, buy x4); a spinner must never carry a big slice over.
+    // Budgets differ per tick (a burst every few ticks); a spinner must never carry a big slice over.
     let out = run(bot("spinner", SPINNER), bot("idle", IDLE));
     for u in out.units.iter().filter(|u| u.team == 0) {
-        // the largest turn is the draft tick (10x); nothing may exceed it
-        assert!(u.max_turn <= 1_000_000 + SLACK, "max turn {}", u.max_turn);
+        // the largest turn is a burst tick's; nothing may exceed it
+        assert!(u.max_turn <= burst() + SLACK, "max turn {}", u.max_turn);
     }
 }
 
@@ -188,36 +171,40 @@ fn host_calls_are_paid_from_the_same_budget() {
         // wasm + host charges never exceed the budget in total, nor per turn (via max_turn) by more than the
         // wasm between a charge and the next fuel check, which the next turn pays back
         assert!(u.fuel_used <= granted, "used {} granted {granted}", u.fuel_used);
-        assert!(u.max_turn <= 1_000_000 + SLACK, "max turn {}", u.max_turn);
+        assert!(u.max_turn <= burst() + SLACK, "max turn {}", u.max_turn);
         // every call was charged in full
-        assert!(calls * ibc_abi::FUEL_GET <= u.fuel_used, "{calls} calls for {} fuel", u.fuel_used);
+        assert!(calls * FUEL_READ <= u.fuel_used, "{calls} calls for {} fuel", u.fuel_used);
         // and nearly all of the budget was usable (at most one unaffordable call's worth lost per turn)
         assert!(u.fuel_used + TICKS as u64 * 64 >= granted, "used {} granted {granted}", u.fuel_used);
         assert_eq!(u.out_of_fuel_turns, TICKS as u64);
     }
 }
 
-/// On its first turn: a map row into a 1-byte buffer (refused), `T_SELF` written past the end of memory
-/// (refused), then `T_SELF` into a big enough buffer. Logs the three results, then ends turns forever.
+/// On its first turn: unit 0's record into a 1-byte buffer (refused), written past the end of memory
+/// (refused), of a unit that does not exist (refused), then into a big enough buffer; then `log` of bytes
+/// past the end of memory. Logs the five results, then ends turns forever.
 const READER: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
-  (import "ibc" "get" (func $get (param i32 i32 i32 i32) (result i32)))
-  (import "ibc" "log" (func $log (param i32 i32) (result i32)))
+  (import "testgame" "end_turn" (func $end_turn))
+  (import "testgame" "read" (func $read (param i32 i32 i32) (result i32)))
+  (import "testgame" "log" (func $log (param i32 i32) (result i32)))
   (memory (export "memory") 1)
   (func (export "_start")
-    (i32.store (i32.const 0) (call $get (i32.const 9) (i32.const 0) (i32.const 1024) (i32.const 1)))
-    (i32.store (i32.const 4) (call $get (i32.const 1) (i32.const 0) (i32.const 65532) (i32.const 512)))
-    (i32.store (i32.const 8) (call $get (i32.const 1) (i32.const 0) (i32.const 1024) (i32.const 512)))
-    (drop (call $log (i32.const 0) (i32.const 12)))
+    (i32.store (i32.const 0) (call $read (i32.const 0) (i32.const 1024) (i32.const 1)))
+    (i32.store (i32.const 4) (call $read (i32.const 0) (i32.const 65532) (i32.const 512)))
+    (i32.store (i32.const 8) (call $read (i32.const 99) (i32.const 1024) (i32.const 512)))
+    (i32.store (i32.const 12) (call $read (i32.const 0) (i32.const 1024) (i32.const 512)))
+    (i32.store (i32.const 16) (call $log (i32.const 65530) (i32.const 16)))
+    (drop (call $log (i32.const 0) (i32.const 20)))
     (loop $l (call $end_turn) (br $l))))"#;
 
 #[test]
-fn a_refused_get_leaves_nothing_behind_for_the_next() {
+fn a_refused_call_leaves_nothing_behind_for_the_next() {
     let out = run(bot("reader", READER), bot("idle", IDLE));
-    let row = std::mem::size_of::<ibc_abi::UnitInfo>() as i32;
-    let expected = [-ibc_abi::ERR_BUFFER_TOO_SMALL, -ibc_abi::ERR_BAD_PTR, row];
+    // The game stages a record in the scratch buffer before it checks the buffer and the pointer: the
+    // full read gets the scratch buffer empty, and the platform's `log` answers with the game's error code.
+    let expected = [ERR_TOO_SMALL, ERR_BAD_PTR, ERR_BAD_ARG, RECORD as i32, TestGame::ERR_BAD_PTR];
     for (id, _) in out.units.iter().enumerate().filter(|(_, u)| u.team == 0) {
-        let got: Vec<i32> = out.logs[id][..12].chunks(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
+        let got: Vec<i32> = out.logs[id][..20].chunks(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
         assert_eq!(got, expected, "unit {id}");
     }
 }
@@ -255,7 +242,7 @@ fn a_trap_faults_only_its_unit() {
     assert_eq!(out.summary.teams[1].faults, 0);
     assert!(out.summary.faults.iter().all(|f| f.team == 0 && f.tick == 2 && f.reason.contains("unreachable")));
     // faults are part of the replay, so it still verifies
-    ibc_replay::verify::<Match>(&out.replay).unwrap();
+    ibc_replay::verify::<TestGame>(&out.replay).unwrap();
 }
 
 #[test]
@@ -277,19 +264,43 @@ fn same_match_twice_is_byte_identical() {
 #[test]
 fn replay_verifies_and_roundtrips() {
     let out = run(bot("mover", MOVER), bot("getter", GETTER));
-    ibc_replay::verify::<Match>(&out.replay).unwrap();
+    let inputs = || out.replay.ticks.iter().flat_map(|t| &t.events);
+    let private = |e: &Event| matches!(e, Event::Input { private: true, .. });
+    assert!(inputs().any(private) && inputs().any(|e| !private(e)), "public and private inputs");
+    ibc_replay::verify::<TestGame>(&out.replay).unwrap();
     let decoded = ibc_replay::Replay::decode(&out.replay.encode()).unwrap();
     assert_eq!(decoded, out.replay);
-    ibc_replay::verify::<Match>(&decoded).unwrap();
+    ibc_replay::verify::<TestGame>(&decoded).unwrap();
     assert_eq!(decoded.header.wasmtime_version, ibc_runner::WASMTIME_VERSION);
     assert_eq!(decoded.header.result.ticks, TICKS);
 }
 
 #[test]
+fn the_game_ends_the_match() {
+    // Rules other than the built-in ones: the replay carries their sources, so it verifies.
+    let short = ibc_testgame::MATCH_RULES.replace("ticks = 200", "ticks = 5");
+    let out = run_match::<TestGame>(MatchConfig {
+        rules: TestRules::parse(&short, ibc_testgame::LIMITS_RULES).unwrap(),
+        scenario: "width = 6".into(),
+        seed: 1,
+        bots: [bot("idle", IDLE), bot("mover", MOVER)],
+        log_limit: 1024,
+        max_ticks: None,
+        frames: false,
+    })
+    .unwrap();
+    let result = &out.replay.header.result;
+    assert_eq!((result.ticks, result.finished), (5, true));
+    assert_eq!(out.summary.outcome, Summary::outcome_of(result));
+    assert_eq!(out.summary.game["score"], serde_json::json!(out.summary.score));
+    ibc_replay::verify::<TestGame>(&out.replay).unwrap();
+}
+
+#[test]
 fn frames_are_collected_on_request() {
-    let out = run_match::<Match>(MatchConfig {
-        rules: Ruleset::builtin(),
-        scenario: MAP.into(),
+    let out = run_match::<TestGame>(MatchConfig {
+        rules: TestRules::builtin(),
+        scenario: String::new(),
         seed: 1,
         bots: [bot("idle", IDLE), bot("idle", IDLE)],
         log_limit: 1024,
@@ -301,29 +312,34 @@ fn frames_are_collected_on_request() {
     assert_eq!(frames.len(), 6, "initial state + one per tick");
     // the same frames come out of the replay
     let mut again = Vec::new();
-    out.replay.simulate(|m: &Match| again.push(m.frame_json())).unwrap();
+    out.replay.simulate(|m: &TestGame| again.push(m.frame_json())).unwrap();
     assert_eq!(frames, again);
 }
 
 #[test]
 fn unsupported_imports_fail_the_load_with_a_list() {
+    // Only the game's own import module counts: `ibc` is the shooter's, and `act` one of its calls.
     let bad = r#"(module
       (import "wasi_snapshot_preview1" "sock_accept" (func (param i32 i32 i32) (result i32)))
       (import "env" "whatever" (func))
       (import "ibc" "end_turn" (func))
+      (import "testgame" "act" (func (param i32 i32 i32 i32) (result i32)))
+      (import "testgame" "end_turn" (func))
       (memory (export "memory") 1)
       (func (export "_start")))"#;
-    let err = ibc_runner::check_wasm::<Match>(&wat::parse_str(bad).unwrap()).unwrap_err().to_string();
-    assert!(err.contains("wasi_snapshot_preview1.sock_accept") && err.contains("env.whatever"), "{err}");
-    assert!(!err.contains("end_turn"), "{err}");
-    ibc_runner::check_wasm::<Match>(&wat::parse_str(MOVER).unwrap()).unwrap();
+    let err = ibc_runner::check_wasm::<TestGame>(&wat::parse_str(bad).unwrap()).unwrap_err().to_string();
+    for name in ["wasi_snapshot_preview1.sock_accept", "env.whatever", "ibc.end_turn", "testgame.act"] {
+        assert!(err.contains(name), "{err}");
+    }
+    assert!(!err.contains("testgame.end_turn"), "{err}");
+    ibc_runner::check_wasm::<TestGame>(&wat::parse_str(MOVER).unwrap()).unwrap();
 }
 
 #[test]
 fn log_is_capped_but_writes_succeed() {
-    let out = run_match::<Match>(MatchConfig {
-        rules: Ruleset::builtin(),
-        scenario: MAP.into(),
+    let out = run_match::<TestGame>(MatchConfig {
+        rules: TestRules::builtin(),
+        scenario: String::new(),
         seed: 1,
         bots: [bot("getter", GETTER), bot("idle", IDLE)],
         log_limit: 100,
@@ -336,27 +352,4 @@ fn log_is_capped_but_writes_succeed() {
         let log = String::from_utf8_lossy(&out.logs[id]);
         assert!(log.starts_with(&"\n".repeat(100)) && log.contains("log truncated at 100 bytes"), "{log:?}");
     }
-}
-
-#[test]
-fn memory_calls_check_first_and_the_replay_keeps_one_write_per_team() {
-    let out = run(bot("memcheck", MEMCHECK), bot("memcheck", MEMCHECK));
-    assert!(out.summary.faults.is_empty(), "{:?}", out.summary.faults);
-    let r = &out.replay;
-    let writes: Vec<(usize, usize, u32, u32, Vec<u8>)> = (r.ticks.iter().enumerate())
-        .flat_map(|(i, t)| t.events.iter().map(move |e| (i, e)))
-        .filter_map(|(i, e)| match e {
-            ibc_replay::Event::Input { unit, private: true, data } => match ibc_engine::Input::decode(*unit, data) {
-                Ok(ibc_engine::Input::MemWrite { unit, scope, off, data }) => {
-                    Some((i, r.header.unit_team(unit), scope, off, data))
-                }
-                other => panic!("a private input that is not a memory write: {other:?}"),
-            },
-            _ => None,
-        })
-        .collect();
-    // Ten units made two accepted writes each and two refused ones: one input per team is left.
-    let draft = |team| (0, team, ibc_abi::MEM_DRAFT, 4, vec![1, 2, 3, 4]);
-    assert_eq!(writes, [draft(0), draft(1)]);
-    ibc_replay::verify::<Match>(r).unwrap();
 }

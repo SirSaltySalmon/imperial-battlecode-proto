@@ -15,5 +15,6 @@ sha2 = "0.10"
 wasmparser = { version = "0.263", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-# The tests record and verify the shooter.
-ibc-engine = { workspace = true }
+# The tests record and verify a game of their own, so the platform's tests need no real game. The shooter's
+# inputs in a replay are tested where the two meet, in ibc-cli's tests/shooter_replay.rs.
+ibc-testgame = { workspace = true }

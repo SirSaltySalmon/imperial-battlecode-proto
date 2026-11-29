@@ -7,8 +7,9 @@
 ;; loop catches it with `catch $miss`, adds the payload to its count, writes the count (4 bytes, little
 ;; endian) to stdout, moves and ends its turn.
 ;;
-;; Played by crates/runner/tests/exceptions.rs and accepted by the upload check in
-;; crates/coordinator/src/wasmcheck.rs: the two must agree on it.
+;; Played by crates/cli/tests/shooter_exceptions.rs and accepted by the upload check in
+;; crates/coordinator/src/wasmcheck.rs: the two must agree on it. The runner's own tests play a copy with
+;; the test game's imports (crates/runner/tests/fixtures/thrower.wat).
 (module
   (import "ibc" "end_turn" (func $end_turn))
   (import "ibc" "act" (func $act (param i32 i32 i32 i32) (result i32)))

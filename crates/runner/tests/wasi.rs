@@ -1,25 +1,26 @@
-//! What bots print: stdout and stderr go through the WASI shim's `fd_write` into the unit log, next to
-//! `ibc.log`, capped by the log limit and recorded in the replay turn by turn.
+//! What bots print: stdout and stderr go through the WASI shim's `fd_write` into the unit log, next to the
+//! platform's `log` import, capped by the log limit and recorded in the replay turn by turn. The bots play the
+//! test game (`ibc-testgame`), whose import module is `testgame`.
 
-use ibc_engine::{Match, Ruleset};
+use ibc_game::{Game, Rules};
 use ibc_replay::Record;
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput};
+use ibc_testgame::{TestGame, TestRules};
 
-const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 const TICKS: u32 = 6;
 
 /// Ends its turn immediately, forever.
 const IDLE: &str = r#"(module
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (func (export "_start") (loop $l (call $end_turn) (br $l))))"#;
 
-/// Every turn: "out\n" to stdout, "err\n" to stderr, "log" through `ibc.log` (which adds the newline), then
+/// Every turn: "out\n" to stdout, "err\n" to stderr, "log" through `testgame.log` (which adds the newline), then
 /// "two iovecs\n" to stdout in two pieces. Traps unless each `fd_write` succeeds and reports every byte.
 const PRINTER: &str = r#"(module
   (import "wasi_snapshot_preview1" "fd_write" (func $fd_write (param i32 i32 i32 i32) (result i32)))
-  (import "ibc" "log" (func $log (param i32 i32) (result i32)))
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "log" (func $log (param i32 i32) (result i32)))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (data (i32.const 0) "out\n")
   (data (i32.const 8) "err\n")
@@ -46,7 +47,7 @@ const TURN: &[u8] = b"out\nerr\nlog\ntwo iovecs\n";
 /// leave the byte count alone, then "ok\n" to stdout. Traps on any other answer.
 const BAD_WRITES: &str = r#"(module
   (import "wasi_snapshot_preview1" "fd_write" (func $fd_write (param i32 i32 i32 i32) (result i32)))
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (data (i32.const 0) "ok\n")
   (data (i32.const 64) "\00\00\00\00\03\00\00\00")  ;; { 0, 3 }
@@ -71,19 +72,19 @@ const BAD_WRITES: &str = r#"(module
 const CALL: u64 = 24;
 
 /// Every turn, measured with `fuel_remaining` around each call: `fd_write` of 100 one-byte iovecs (64 honoured
-/// and charged), `random_get` of 4096 bytes and of 4097 (refused, and charged as 4096), and `ibc.log`, which
+/// and charged), `random_get` of 4096 bytes and of 4097 (refused, and charged as 4096), and `testgame.log`, which
 /// is free. Traps unless each call cost its fee plus at most `CALL` fuel of instructions.
 fn fee_checker() -> String {
     let iovs = "\\00\\00\\00\\00\\01\\00\\00\\00".repeat(100); // { 0, 1 } x 100
-    let write = 64 * ibc_abi::FUEL_IOV;
-    let random = 4096 / 8 * ibc_abi::FUEL_RANDOM;
+    let write = 64 * TestGame::FUEL_IOV;
+    let random = 4096 / 8 * TestGame::FUEL_RANDOM;
     format!(
         r#"(module
   (import "wasi_snapshot_preview1" "fd_write" (func $fd_write (param i32 i32 i32 i32) (result i32)))
   (import "wasi_snapshot_preview1" "random_get" (func $random (param i32 i32) (result i32)))
-  (import "ibc" "log" (func $log (param i32 i32) (result i32)))
-  (import "ibc" "fuel_remaining" (func $fuel (result i64)))
-  (import "ibc" "end_turn" (func $end_turn))
+  (import "testgame" "log" (func $log (param i32 i32) (result i32)))
+  (import "testgame" "fuel_remaining" (func $fuel (result i64)))
+  (import "testgame" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
   (data (i32.const 0) "o")
   (data (i32.const 1024) "{iovs}")
@@ -115,9 +116,9 @@ fn bot(name: &str, wat: &str) -> BotSpec {
 }
 
 fn run(wat: &str, log_limit: usize) -> MatchOutput {
-    let out = run_match::<Match>(MatchConfig {
-        rules: Ruleset::builtin(),
-        scenario: MAP.into(),
+    let out = run_match::<TestGame>(MatchConfig {
+        rules: TestRules::builtin(),
+        scenario: String::new(),
         seed: 3,
         bots: [bot("a", wat), bot("idle", IDLE)],
         log_limit,
