@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-const MAP: &str = include_str!("../../../../maps/crossfire.ibcmap");
+const MAP: &str = include_str!("../../../../../maps/crossfire.ibcmap");
 
 /// Ends its turn immediately, forever.
 const IDLE: &str = r#"(module

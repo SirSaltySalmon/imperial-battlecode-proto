@@ -68,7 +68,7 @@ impl Installed {
         let exe = std::env::current_exe().ok();
         Installed {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            ruleset_hash: ibc_replay::hash_hex(ibc_engine::Ruleset::builtin().hash()),
+            ruleset_hash: crate::ruleset_hash(),
             target: host_target(),
             pip: exe.as_deref().is_some_and(installed_by_pip),
             exe,

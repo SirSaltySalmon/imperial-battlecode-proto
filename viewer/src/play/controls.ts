@@ -17,7 +17,7 @@ import {
   TILE,
 } from "../types";
 
-/** A one-shot action, as `crates/cli/src/play/input.rs` reads it. */
+/** A one-shot action, as `crates/cli/src/game/play/input.rs` reads it. */
 export type Action =
   | { act: "reload" }
   | { act: "ability"; slot: number }

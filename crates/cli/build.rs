@@ -1,6 +1,6 @@
-//! Packs the participant kit into the `ibc` binary: the Rust SDK and the ABI crate it depends on, the C++
-//! headers, the map pool, the participant docs and the ruleset they link to, the reference bots the `example` templates come from, and
-//! `templates/`. `ibc init` and `ibc new` write these out, so a workspace always matches the engine and ABI
+//! Packs the participant kit into the `ibc` binary: the platform's workspace templates (`templates/`) and
+//! the game's files, which `src/game/participant_kit_files.rs` lists (its SDKs, maps, docs, rules and bot
+//! templates). `ibc init` and `ibc new` write these out, so a workspace always matches the engine and ABI
 //! of the binary that made it.
 //!
 //! Emits `$OUT_DIR/kit_files.rs`: `static FILES: &[(&str, &str)]`, sorted by path (relative to the repo
@@ -8,26 +8,11 @@
 
 use std::path::{Path, PathBuf};
 
+include!("src/game/participant_kit_files.rs");
+
 /// (directory relative to the repo root, file pattern). A pattern is `*.ext` (files directly in the
 /// directory), `**/*.ext` (also in subdirectories), `**` (every file below) or an exact file name.
-const KIT: &[(&str, &str)] = &[
-    ("sdk/rust", "Cargo.toml"),
-    ("sdk/rust", "README.md"),
-    ("sdk/rust/src", "**/*.rs"),
-    ("crates/abi", "Cargo.toml"),
-    ("crates/abi/src", "**/*.rs"),
-    ("sdk/cpp", "*.h"),
-    ("sdk/cpp", "README.md"),
-    ("maps", "*.ibcmap"),
-    ("docs", "RULES.md"),
-    ("docs", "ABI.md"),
-    ("docs", "PARTICIPANTS.md"),
-    ("docs/rules", "*.md"),
-    ("rules", "*.toml"),
-    ("bots/rusher/src", "*.rs"),
-    ("bots/cpp-starter/src", "*.cpp"),
-    ("crates/cli/templates", "**"),
-];
+const PLATFORM_KIT: &[(&str, &str)] = &[("crates/cli/templates", "**")];
 
 fn matches(pattern: &str, name: &str) -> bool {
     if pattern == "**" {
@@ -62,7 +47,7 @@ fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.join("..").join("..");
     let mut files = Vec::new();
-    for (dir, pattern) in KIT {
+    for (dir, pattern) in PLATFORM_KIT.iter().chain(GAME_KIT) {
         let at = root.join(dir);
         println!("cargo:rerun-if-changed={}", at.display());
         walk(&at, dir, pattern, &mut files);
@@ -80,4 +65,5 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("kit_files.rs");
     std::fs::write(out, src).unwrap();
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/game/participant_kit_files.rs");
 }

@@ -15,6 +15,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+use super::participant_kit::DEFAULT_MAP;
 use crate::job::{self, BotInput};
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, ValueEnum};
@@ -25,8 +26,6 @@ use session::{Mode, Seat, Session};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-const DEFAULT_MAP: &str = "maps/crossfire.ibcmap";
 
 #[derive(Parser, Debug)]
 #[command(
@@ -111,7 +110,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let map = args
         .map
         .clone()
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_MAP));
+        .unwrap_or_else(|| PathBuf::from(format!("maps/{DEFAULT_MAP}")));
     let map_text = std::fs::read_to_string(&map)
         .with_context(|| format!("reading map {} (choose one with --map)", map.display()))?;
     let setup = Setup {

@@ -46,7 +46,7 @@ jobs interleave; per job the order is `started` then exactly one of `finished` /
 - A line that is not a valid job produces `failed` with the line's `id` (or `null`) and no `started`.
 - **stderr**: free-form logs. **Exit code**: 0 at EOF, whatever the job results were.
 
-The text form `ibc run-batch <manifest> [--jobs N]` takes `botA botB map seed outdir` per line (`#`
+The text form `ibc run-batch <manifest> [--jobs N]` takes `botA botB [map] seed outdir` per line (`#`
 comments, paths relative to the manifest, bots may be directories), prints human-readable lines and exits 1
 if any match failed.
 
@@ -191,9 +191,9 @@ setting (`--scenarios`, `IBC_SCENARIOS`) says which:
   work. A tournament names its games per pairing instead of maps (`docs/api/tournaments.md`).
   `GET /v1/config` tells clients which setting is in force.
 
-A job without a map on a runner that needs one fails (the shooter's `ibc` answers `invalid job`, which the
-worker reports with `retryable: true`), so the job uses up its attempts and is dead-lettered: the patch's
-runner must be the mapless game's.
+A job without a map on a runner that needs one is dead-lettered on its first lease: the shooter's `ibc` runs
+it and reports it `failed` (`no map given`), which is bad input, `retryable: false`. So the patch's runner
+must be the mapless game's.
 
 ### Runner blobs (optional)
 

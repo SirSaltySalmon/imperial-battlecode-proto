@@ -11,9 +11,12 @@
 //! Nothing outside the folder is ever read or written: a name is a plain file stem (`[A-Za-z0-9_-]`, not a
 //! Windows device name) and a file that resolves outside the folder (a symlink) is refused. A POST must carry
 //! `X-IBC-Editor: 1`, which a page on another origin cannot send without a CORS preflight this server never
-//! grants, and an `Origin`, if present, must be local.
+//! grants, and an `Origin`, if present, must be local. A map body may be `view::MAX_BODY` bytes: a 128x128
+//! grid is about 16.5 KiB, which leaves room for header notes.
 
-use super::{is_local_host, percent_decode, Response};
+use super::participant_kit::MAP_EXT as EXT;
+use crate::view::{is_local_host, percent_decode, Request, Response};
+use anyhow::{bail, Context, Result};
 use ibc_maptool::lint::{lint, Severity};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -24,10 +27,70 @@ pub const SAVE_ROUTE: &str = "/api/save";
 pub const MAPS_PREFIX: &str = "/maps/";
 /// Header every editor POST must carry.
 pub const CSRF_HEADER: &str = "x-ibc-editor";
-/// A 128x128 grid is about 16.5 KiB; this leaves room for header notes.
-pub const MAX_BODY: usize = 64 * 1024;
-const EXT: &str = "ibcmap";
 const MAX_LISTED: usize = 500;
+
+/// The editor's options of `ibc view`.
+#[derive(clap::Args, Debug)]
+pub struct ViewArgs {
+    /// Open the map editor, with lint and save enabled for the --maps folder
+    #[arg(long)]
+    editor: bool,
+    /// Folder the editor lists, opens and saves maps in (default: `maps`, created if missing)
+    #[arg(long, requires = "editor")]
+    maps: Option<PathBuf>,
+}
+
+/// The routes the map editor adds to `ibc view`. Without `--editor` they answer that there is no editor.
+#[derive(Default)]
+pub struct ViewRoutes {
+    /// Canonical path of the editor's map folder (`--editor`).
+    maps: Option<PathBuf>,
+}
+
+impl ViewRoutes {
+    /// The routes for `args`, checking that the viewer build in `root` has the editor page.
+    pub fn new(args: &ViewArgs, root: &Path) -> Result<ViewRoutes> {
+        let maps = if args.editor { Some(editor_folder(root, args.maps.as_deref())?) } else { None };
+        Ok(ViewRoutes { maps })
+    }
+
+    /// The page to open instead of the viewer, if any.
+    pub fn page(&self) -> Option<&'static str> {
+        self.maps.as_ref().map(|_| "editor.html")
+    }
+
+    /// What to tell the user once the server is up.
+    pub fn notes(&self) -> Vec<String> {
+        self.maps.iter().map(|dir| format!("the editor opens and saves maps in {}", dir.display())).collect()
+    }
+
+    /// A GET or HEAD of an editor route; `None` for any other path.
+    pub fn get(&self, path: &str) -> Option<Response> {
+        get(self.maps.as_deref(), path)
+    }
+
+    /// A POST to the editor's API; `None` for any other target.
+    pub fn post(&self, request: &Request) -> Option<Response> {
+        if !request.target.starts_with("/api/") {
+            return None;
+        }
+        if !post_allowed(request.header(CSRF_HEADER), request.header("origin")) {
+            return Some(Response::text("403 Forbidden", "editor requests must come from the editor page"));
+        }
+        let (path, query) = request.target.split_once('?').unwrap_or((&request.target, ""));
+        Some(post(self.maps.as_deref(), path, query, &request.body))
+    }
+}
+
+/// The editor's map folder (created if missing), after checking the viewer build has the editor page.
+fn editor_folder(root: &Path, flag: Option<&Path>) -> Result<PathBuf> {
+    if !root.join("editor.html").is_file() {
+        bail!("{} has no editor.html: rebuild the viewer with `npm run build` in viewer/", root.display());
+    }
+    let dir = flag.unwrap_or(Path::new("maps"));
+    std::fs::create_dir_all(dir).with_context(|| format!("creating the map folder {}", dir.display()))?;
+    dir.canonicalize().with_context(|| format!("map folder {}", dir.display()))
+}
 
 /// Is `name` a file stem the editor may read or write?
 pub fn valid_name(name: &str) -> bool {
@@ -103,7 +166,7 @@ pub fn get(dir: Option<&Path>, path: &str) -> Option<Response> {
         return Some(Response::json("200 OK", &json!({ "maps": list(dir) })));
     }
     let file = &path[MAPS_PREFIX.len()..];
-    let Some(name) = file.strip_suffix(".ibcmap").filter(|n| valid_name(n)) else {
+    let Some(name) = file.strip_suffix(&format!(".{EXT}")).filter(|n| valid_name(n)) else {
         return Some(error("404 Not Found", "not_found", "no such map"));
     };
     Some(match existing_inside(dir, name) {
@@ -281,5 +344,44 @@ mod tests {
         assert!(!post_allowed(Some("1"), Some("http://evil.example")));
         assert!(!post_allowed(Some("1"), Some("null")));
         assert!(!post_allowed(Some("1"), Some("https://127.0.0.1.evil.example")));
+    }
+
+    #[test]
+    fn saves_over_http_only_from_its_page() {
+        use crate::view::{serve, Site};
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        let (base, maps) = folder("http");
+        let routes = ViewRoutes { maps: Some(maps.clone()) };
+        let site = Site { root: base.canonicalize().unwrap(), replay: None, library: None, game: routes };
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || serve(listener, std::sync::Arc::new(site)));
+        let post = |target: &str, headers: &[&str], body: &str| {
+            let mut s = TcpStream::connect(addr).unwrap();
+            let mut head = format!("POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+            for h in headers {
+                head.push_str(&format!("{h}\r\n"));
+            }
+            head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+            s.write_all(head.as_bytes()).unwrap();
+            let _ = s.write_all(body.as_bytes());
+            let mut out = Vec::new();
+            let _ = s.read_to_end(&mut out);
+            String::from_utf8_lossy(&out).into_owned()
+        };
+        let csrf = "X-IBC-Editor: 1";
+        let ok = post("/api/save?name=t", &[csrf, "Origin: http://127.0.0.1"], MAP);
+        assert!(ok.starts_with("HTTP/1.1 200 OK\r\n"), "{ok}");
+        assert_eq!(std::fs::read_to_string(maps.join("t.ibcmap")).unwrap(), MAP);
+        let lint = post("/api/lint?name=t", &[csrf], MAP);
+        assert!(lint.starts_with("HTTP/1.1 200 OK\r\n") && lint.contains("\"issues\""), "{lint}");
+        let forged = post("/api/save?name=u", &["Origin: http://evil.example", csrf], MAP);
+        let no_header = post("/api/save?name=u", &[], MAP);
+        let escape = post("/api/save?name=..%2Fescaped", &[csrf], MAP);
+        assert!(forged.starts_with("HTTP/1.1 403 ") && no_header.starts_with("HTTP/1.1 403 "), "{forged}{no_header}");
+        assert!(escape.starts_with("HTTP/1.1 400 "), "{escape}");
+        assert!(!maps.join("u.ibcmap").exists() && !base.join("escaped.ibcmap").exists());
+        std::fs::remove_dir_all(base).unwrap();
     }
 }

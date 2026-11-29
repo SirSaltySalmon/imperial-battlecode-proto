@@ -151,7 +151,10 @@ pub enum RemoteCommand {
 
 #[derive(Subcommand)]
 pub enum MapsCommand {
-    /// Download the pool into a directory as .ibcmap files (other files there are left alone)
+    #[command(about = format!(
+        "Download the pool into a directory as .{} files (other files there are left alone)",
+        crate::game::MAP_EXT
+    ))]
     Pull {
         #[arg(long, default_value = "maps")]
         dir: PathBuf,
