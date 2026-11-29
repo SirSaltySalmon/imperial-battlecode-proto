@@ -53,14 +53,14 @@ fn summary(t: &Tournament) -> Value {
     let [created, locked, started, finished, revealed] = t.times;
     json!({
         "id": t.id, "name": t.name, "format": format_name(t.format), "status": t.status,
-        "field": t.field, "winner": t.winner, "maps_revealed": revealed.is_some(),
+        "field": t.field, "winner": t.winner, "games": t.games, "maps_revealed": revealed.is_some(),
         "created_at": opt_rfc3339(created), "locked_at": opt_rfc3339(locked), "started_at": opt_rfc3339(started),
         "finished_at": opt_rfc3339(finished), "revealed_at": opt_rfc3339(revealed),
     })
 }
 
 /// One tournament with its entrants and bracket. `maps` is `null` until they are revealed, unless `admin`
-/// (who also sees the locked submission of each entrant).
+/// (who also sees the locked submission of each entrant), and empty for a tournament played without maps.
 pub fn view(tx: &Transaction, id: &str, admin: bool, now: i64) -> ApiResult<Value> {
     let t = load(tx, id)?;
     let entrants = load_entrants(tx, id)?;

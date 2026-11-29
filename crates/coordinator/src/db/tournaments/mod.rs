@@ -1,7 +1,8 @@
 //! Tournaments: a draft (name, format, field, hidden maps), a lock that snapshots each entrant's live
 //! submission and ladder seed and pauses ranked matchmaking, a single or double elimination bracket
-//! (`ibc_rating::bracket`) whose pairings are `tournament` series playing every tournament map once, and a
-//! reveal that makes the maps public and adds them to the ranked pool.
+//! (`ibc_rating::bracket`) whose pairings are `tournament` series of an odd number of games (one per
+//! tournament map, or as many as the draft says where games are played without maps), and a reveal that
+//! makes the games public and adds the maps to the ranked pool.
 //!
 //! The bracket's shape is a pure function of (format, number of entrants), so only the result of each
 //! bracket match is stored (`tournament_matches`); the seats are recomputed from the results. A pairing is
@@ -12,6 +13,7 @@
 use super::jobs::{self, Enqueued};
 use super::league::slot_winner;
 use super::{current_patch, find_team, ratings, set_setting, setting};
+use crate::config::{Config, Scenarios};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{BotRef, Class, JobSpec, MapRef};
 use crate::rating::{Outcome, RatingHook};
@@ -60,6 +62,8 @@ pub struct NewTournament {
     pub format: Format,
     pub field: Field,
     pub maps: Vec<String>,
+    /// Games per pairing, as asked for (`pairing_games`).
+    pub games: Option<i64>,
 }
 
 fn format_name(f: Format) -> &'static str {
@@ -82,9 +86,12 @@ struct Tournament {
     name: String,
     format: Format,
     field: Field,
+    /// Empty where games are played without maps.
     maps: Vec<String>,
     /// SHA-256 of each map, fixed at lock.
     map_shas: Option<Vec<String>>,
+    /// Games per pairing: one per map, or all of them without one when `maps` is empty.
+    games: u32,
     status: String,
     excluded: Value,
     winner: Option<String>,
@@ -98,16 +105,18 @@ fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> ApiResult<T> {
 fn load(tx: &Transaction, id: &str) -> ApiResult<Tournament> {
     // JSON columns are read as text here and parsed below, where a parse error can be an `ApiError`.
     let mut text: [Option<String>; 5] = Default::default();
+    let mut games: Option<u32> = None;
     let mut t = tx
         .query_row(
             "SELECT id, name, status, winner, created_at, locked_at, started_at, finished_at, revealed_at,
-                    format, field, maps, map_shas, excluded
+                    format, field, maps, map_shas, excluded, games
              FROM tournaments WHERE id = ?1",
             [id],
             |r| {
                 for (i, slot) in text.iter_mut().enumerate() {
                     *slot = r.get(9 + i)?;
                 }
+                games = r.get(14)?;
                 Ok(Tournament {
                     id: r.get(0)?,
                     name: r.get(1)?,
@@ -115,6 +124,7 @@ fn load(tx: &Transaction, id: &str) -> ApiResult<Tournament> {
                     field: Field::All,
                     maps: Vec::new(),
                     map_shas: None,
+                    games: 0,
                     status: r.get(2)?,
                     excluded: json!([]),
                     winner: r.get(3)?,
@@ -131,6 +141,8 @@ fn load(tx: &Transaction, id: &str) -> ApiResult<Tournament> {
         .ok_or_else(|| ApiError::internal("bad tournament format"))?;
     t.field = from_json(field.as_deref().unwrap_or("null"))?;
     t.maps = from_json(maps.as_deref().unwrap_or("null"))?;
+    // A row stored before games per pairing was its own number plays one game per map.
+    t.games = games.unwrap_or(t.maps.len() as u32);
     t.map_shas = shas.as_deref().map(from_json).transpose()?;
     if let Some(excluded) = excluded {
         t.excluded = from_json(&excluded)?;
@@ -147,18 +159,14 @@ fn wrong_status(t: &Tournament, wanted: &str) -> ApiError {
 
 // ---- organiser actions ----
 
-/// Store a draft. Every map must exist (upload hidden maps with `?in_pool=false`), the map count must be
-/// odd, and a team list is resolved to ids now.
-pub fn create(tx: &Transaction, req: NewTournament, now: i64) -> ApiResult<String> {
+/// Store a draft. Every map must exist (upload hidden maps with `?in_pool=false`), games per pairing must
+/// be odd (`pairing_games`), and a team list is resolved to ids now.
+pub fn create(tx: &Transaction, cfg: &Config, req: NewTournament, now: i64) -> ApiResult<String> {
     let name = req.name.trim();
     if name.is_empty() || name.chars().count() > 80 {
         return Err(ApiError::bad_request("name must be 1..=80 characters"));
     }
-    if req.maps.len().is_multiple_of(2) {
-        return Err(ApiError::bad_request(
-            "a tournament needs an odd number of maps (at least one), so a pairing cannot split them evenly",
-        ));
-    }
+    let games = pairing_games(&req.maps, req.games, cfg)?;
     let mut seen = BTreeSet::new();
     for map in &req.maps {
         if !seen.insert(map) {
@@ -191,18 +199,60 @@ pub fn create(tx: &Transaction, req: NewTournament, now: i64) -> ApiResult<Strin
     };
     let id = format!("tn{}", random_hex(8));
     tx.execute(
-        "INSERT INTO tournaments(id, name, format, field, maps, status, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6)",
+        "INSERT INTO tournaments(id, name, format, field, maps, games, status, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'draft', ?7)",
         params![
             id,
             name,
             format_name(req.format),
             serde_json::to_string(&field).map_err(ApiError::internal)?,
             serde_json::to_string(&req.maps).map_err(ApiError::internal)?,
+            games,
             now
         ],
     )?;
     Ok(id)
+}
+
+/// Games per pairing, odd so that a pairing cannot split them evenly. Where games are played on maps, one
+/// per tournament map (`games`, if given, must agree); where they are not, no map is named and `games` says
+/// how many, at most `max_series_games`.
+fn pairing_games(maps: &[String], games: Option<i64>, cfg: &Config) -> ApiResult<u32> {
+    match cfg.scenarios {
+        Scenarios::Required => {
+            if maps.len().is_multiple_of(2) {
+                return Err(ApiError::bad_request(
+                    "a tournament needs an odd number of maps (at least one), so a pairing cannot split them evenly",
+                ));
+            }
+            match games {
+                Some(n) if n != maps.len() as i64 => Err(ApiError::bad_request(format!(
+                    "games is {n} but {} maps are named: a pairing plays one game per map",
+                    maps.len()
+                ))),
+                _ => Ok(maps.len() as u32),
+            }
+        }
+        Scenarios::None => {
+            if !maps.is_empty() {
+                return Err(ApiError::bad_request(
+                    "this ladder's games are played without maps: leave `maps` out and give `games`",
+                ));
+            }
+            let n = games.ok_or_else(|| {
+                ApiError::bad_request(
+                    "games (per pairing) is required: this ladder's games are played without maps",
+                )
+            })?;
+            if n < 1 || n > cfg.max_series_games || n % 2 == 0 {
+                return Err(ApiError::bad_request(format!(
+                    "games must be odd and between 1 and {}, so a pairing cannot split them evenly",
+                    cfg.max_series_games
+                )));
+            }
+            Ok(n as u32)
+        }
+    }
 }
 
 fn map_sha(tx: &Transaction, name: &str) -> ApiResult<String> {
@@ -344,7 +394,8 @@ pub fn start(tx: &Transaction, id: &str, now: i64) -> ApiResult<()> {
     advance(tx, &t, now)
 }
 
-/// Make the maps public on the tournament and add them to the ranked pool.
+/// Make the maps and games public on the tournament and add the maps to the ranked pool (a tournament
+/// played without maps has none to add).
 pub fn reveal(tx: &Transaction, id: &str, now: i64) -> ApiResult<()> {
     let t = load(tx, id)?;
     if t.times[4].is_some() {
@@ -515,8 +566,9 @@ struct Pairing<'a> {
     b: (&'a str, &'a str),
 }
 
-/// Queue one pairing as a `tournament` series: one game per tournament map, in map order, with the locked
-/// submissions; engine slots alternate from a coin flip on the series id, seeds as in ranked series.
+/// Queue one pairing as a `tournament` series of `t.games` games with the locked submissions: one per
+/// tournament map, in map order, or every one without a map when the tournament has none. Engine slots
+/// alternate from a coin flip on the series id, seeds as in ranked series.
 fn queue_pairing(
     tx: &Transaction,
     t: &Tournament,
@@ -543,27 +595,29 @@ fn queue_pairing(
     tx.execute(
         "INSERT INTO series(id, kind, team_a, team_b, sub_a, sub_b, games, state, created_at)
          VALUES (?1, 'tournament', ?2, ?3, ?4, ?5, ?6, 'running', ?7)",
-        params![id, p.a.0, p.b.0, p.a.1, p.b.1, t.maps.len() as i64, now],
+        params![id, p.a.0, p.b.0, p.a.1, p.b.1, t.games, now],
     )?;
     tx.execute(
         "INSERT INTO tournament_series(series_id, tournament_id, idx) VALUES (?1, ?2, ?3)",
         params![id, t.id, idx],
     )?;
     let a_first = mix64(number) & 1 == 0;
-    for (i, (map_name, map_sha)) in t.maps.iter().zip(shas).enumerate() {
+    for i in 0..t.games {
+        // `(name, sha256)`; a game without a map stores an empty `map_name`, as in the league.
+        let map = t.maps.get(i as usize).zip(shas.get(i as usize));
         let swapped = a_first != (i % 2 == 0);
         let (first, second) = if swapped {
             (&bot_b, &bot_a)
         } else {
             (&bot_a, &bot_b)
         };
-        let seed = ibc_rating::game_seed(number, i as u32);
+        let seed = ibc_rating::game_seed(number, i);
         let spec = JobSpec {
             patch: patch.clone(),
             bot_a: first.clone(),
             bot_b: second.clone(),
-            map: Some(MapRef {
-                sha256: map_sha.clone(),
+            map: map.map(|(_, sha)| MapRef {
+                sha256: sha.clone(),
             }),
             seed,
             max_ticks: None,
@@ -577,9 +631,9 @@ fn queue_pairing(
             params![
                 format!("{id}-{i}"),
                 id,
-                i as i64,
+                i,
                 job_id,
-                map_name,
+                map.map_or("", |(name, _)| name.as_str()),
                 seed.to_string(),
                 swapped,
                 now

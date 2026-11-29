@@ -1,9 +1,11 @@
-//! Read-only endpoints that need no token: ladder, matches, replays, maps, metrics, health. A token, when
-//! sent, only adds the caller's own submissions to the match and series views (`league::Viewer`).
+//! Read-only endpoints that need no token: ladder, matches, replays, maps, settings, metrics, health. A
+//! token, when sent, only adds the caller's own submissions to the match and series views
+//! (`league::Viewer`).
 
 use super::worker::blob_response;
 use super::{auth_team_or_admin, AppState, Caller};
 use crate::blobs::BlobStore;
+use crate::config::Scenarios;
 use crate::db::{self, jobs, league, ratings, scrims};
 use crate::error::{ApiError, ApiResult};
 use crate::model::CLASSES;
@@ -257,6 +259,16 @@ pub async fn map_text(State(app): AppState, Path(name): Path<String>) -> ApiResu
         HeaderValue::from_static("text/plain; charset=utf-8"),
     );
     Ok(res)
+}
+
+/// `GET /v1/config`: the server settings the pages shape themselves by. `scenarios`: `required` where games
+/// are played on maps, `none` where they are played without.
+pub async fn config(State(app): AppState) -> Json<Value> {
+    let scenarios = match app.cfg.scenarios {
+        Scenarios::Required => "required",
+        Scenarios::None => "none",
+    };
+    Json(json!({"scenarios": scenarios}))
 }
 
 pub async fn patch(State(app): AppState) -> ApiResult<Json<Value>> {

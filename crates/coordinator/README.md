@@ -50,7 +50,7 @@ binary as a blob first): `{"engine": .., "ruleset_hash": .., "wasmtime": .., "ru
 | `POST /v1/admin/jobs` | admin | one stand-alone match (`class`, `bot_a`, `bot_b`, `map` (optional with `IBC_SCENARIOS=none`), `seed`, `max_ticks`); answers `"cached": true` with the result if it already ran |
 | `GET /v1/admin/jobs/{id}`, `GET /v1/admin/dead`, `POST /v1/admin/jobs/{id}/requeue` | admin | the dead-letter list |
 | `GET /v1/admin/workers`, `POST /v1/admin/workers/{id}/trust`, `.../quarantine` | admin | |
-| `GET /v1/ladder`, `/v1/matches?team=&series=&kind=&limit=&before=<next of the previous page>`, `/v1/matches/{id}`, `/v1/matches/{id}/replay`, `/v1/series/{id}`, `/v1/maps`, `/v1/maps/{name}`, `/v1/patch` | none (a team token adds its own submissions to match and series views) | the archive is private: no other team's submission ids or hashes |
+| `GET /v1/ladder`, `/v1/matches?team=&series=&kind=&limit=&before=<next of the previous page>`, `/v1/matches/{id}`, `/v1/matches/{id}/replay`, `/v1/series/{id}`, `/v1/maps`, `/v1/maps/{name}`, `/v1/patch`, `/v1/config` | none (a team token adds its own submissions to match and series views) | the archive is private: no other team's submission ids or hashes |
 | `GET /metrics`, `GET /healthz` | none | keep them off the public proxy if you care |
 
 ### How the pieces behave

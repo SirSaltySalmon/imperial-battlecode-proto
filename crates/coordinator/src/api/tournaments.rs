@@ -17,7 +17,12 @@ struct CreateReq {
     name: String,
     format: String,
     field: Option<Field>,
+    /// Required where games are played on maps; left out (or empty) where they are not.
+    #[serde(default)]
     maps: Vec<String>,
+    /// Games per pairing: one per map where games are played on maps (if given, it must agree), else
+    /// required.
+    games: Option<i64>,
 }
 
 /// `POST /v1/admin/tournaments`: a draft. The field defaults to every team.
@@ -35,10 +40,11 @@ pub async fn create(
         format,
         field: req.field.unwrap_or(Field::All),
         maps: req.maps,
+        games: req.games,
     };
     let now = now_ms();
     let view = app.db.tx(|tx| {
-        let id = tournaments::create(tx, new, now)?;
+        let id = tournaments::create(tx, &app.cfg, new, now)?;
         tournaments::view(tx, &id, true, now)
     })?;
     Ok((StatusCode::CREATED, Json(view)))

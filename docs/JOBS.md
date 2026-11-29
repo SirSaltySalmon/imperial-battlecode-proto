@@ -192,7 +192,8 @@ setting (`--scenarios`, `IBC_SCENARIOS`) says which:
 - `none`: ranked series, placement series, organiser series and scrims are planned without looking at the
   pool and their jobs carry no `map`; a scrim that names `maps` is a 400; `POST /v1/admin/jobs` takes a job
   without one. Matches show `"map": null` (`docs/api/league.md`). Map uploads and `GET /v1/maps` still
-  work, and tournaments still play the maps they name.
+  work. A tournament names its games per pairing instead of maps (`docs/api/tournaments.md`).
+  `GET /v1/config` tells clients which setting is in force.
 
 **Rolling deploys.** A worker older than the optional `map` cannot parse a job without one: it fails it with
 `retryable: true`, so the job uses up its attempts and is dead-lettered. Upgrade every worker before a

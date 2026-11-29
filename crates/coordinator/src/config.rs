@@ -45,7 +45,7 @@ pub struct Config {
 
     /// Games of unranked series (scrims) a team may request per rolling 24 h.
     pub unranked_daily_games: i64,
-    /// Most games in one series an organiser creates.
+    /// Most games in one series an organiser creates, and per pairing of a tournament without maps.
     pub max_series_games: i64,
     /// Most games in one scrim (`POST /v1/scrims`).
     pub max_scrim_games: i64,
@@ -117,7 +117,7 @@ pub enum Scenarios {
     /// and a stand-alone job names one.
     Required,
     /// Games are played without maps: series are planned without the pool, their games and jobs carry no
-    /// map, and a scrim that names maps is refused. Tournaments still name theirs.
+    /// map, and a scrim that names maps is refused. Tournaments name a number of games instead of maps.
     None,
 }
 

@@ -1,4 +1,4 @@
-# League API: ladder, matches, series, scrims, maps
+# League API: ladder, matches, series, scrims, maps, config
 
 All under `/v1`. Errors are `{"error", "message"}`; a 429 adds `retry_after` (seconds) and a `Retry-After`
 header. Read endpoints need no credentials; a team credential (Bearer `ibt…` team token, or whatever the
@@ -119,3 +119,14 @@ unranked|tournament}` (no quota); teams calling it get a 400 pointing here.
 
 The `.ibcmap` text of a pool map (`text/plain`), for `ibc maps pull`. 404 for unknown maps and maps outside
 the pool. `GET maps` lists them.
+
+## `GET config`
+
+```json
+{"scenarios": "required" | "none"}
+```
+
+The settings a client shapes itself by, read only, no credentials. `scenarios` is the coordinator's
+`IBC_SCENARIOS` (`docs/JOBS.md`): `required` where every game is played on a map, `none` where games are
+played without maps. The web pages offer map pickers only for `required`, and the tournament form asks for
+maps there and for a number of games per pairing under `none` (`docs/api/tournaments.md`).

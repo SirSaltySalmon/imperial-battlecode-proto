@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { Api, ApiError, buildUrl, listOf, normalizeLadder, normalizeMatches, parseRetryAfter, toApiError } from "../src/api";
+import {
+  Api,
+  ApiError,
+  buildUrl,
+  listOf,
+  normalizeConfig,
+  normalizeLadder,
+  normalizeMatches,
+  parseRetryAfter,
+  toApiError,
+} from "../src/api";
 import { loadSession } from "../src/session";
 
 interface Call {
@@ -89,6 +99,14 @@ describe("client", () => {
     expect(calls[0]!.init.body).toBe(wasm);
   });
 
+  it("reads whether games are played on maps, and assumes they are on a server without GET config", async () => {
+    const none = fakeFetch({ "GET /v1/config": [200, { scenarios: "none" }] });
+    expect(await new Api({ fetch: none.fetch }).config()).toEqual({ scenarios: "none" });
+    expect(await new Api({ fetch: fakeFetch({}).fetch }).config()).toEqual({ scenarios: "required" });
+    const broken = fakeFetch({ "GET /v1/config": [500, { error: "internal", message: "db down" }] });
+    await expect(new Api({ fetch: broken.fetch }).config()).rejects.toBeInstanceOf(ApiError);
+  });
+
   it("throws ApiError with the server's message", async () => {
     const { fetch } = fakeFetch({
       "POST /v1/scrims": [429, { error: "quota_exceeded", message: "100 of 100 used" }, { "Retry-After": "600" }],
@@ -117,6 +135,12 @@ describe("normalisers", () => {
   it("reads match pages and bare lists", () => {
     expect(normalizeMatches({ matches: [{ match_id: "m" }], next: "m" }).next).toBe("m");
     expect(normalizeMatches([{ match_id: "m" }]).matches).toHaveLength(1);
+  });
+
+  it("reads an unknown scenarios setting as games on maps", () => {
+    expect(normalizeConfig({ scenarios: "required" })).toEqual({ scenarios: "required" });
+    expect(normalizeConfig({ scenarios: "boards" })).toEqual({ scenarios: "required" });
+    expect(normalizeConfig(null)).toEqual({ scenarios: "required" });
   });
 
   it("finds the list in a wrapped response", () => {

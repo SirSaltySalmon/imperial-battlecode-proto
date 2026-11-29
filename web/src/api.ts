@@ -171,6 +171,15 @@ export interface MapInfo {
   in_pool: boolean;
 }
 
+/** `GET config`: what kind of ladder the server runs. */
+export interface ServerConfig {
+  /** `required`: every game is played on a map; `none`: games are played without maps. */
+  scenarios: "required" | "none";
+}
+
+/** A server that predates `GET config` plays every game on a map. */
+export const DEFAULT_CONFIG: ServerConfig = { scenarios: "required" };
+
 export type DecidedBy = "games" | "score" | "seed";
 
 export interface Pairing {
@@ -199,7 +208,10 @@ export interface TournamentSummary {
 export interface Tournament extends TournamentSummary {
   /** `name` (e.g. "Grand final reset") is absent from servers that predate it. */
   rounds: { name?: string; pairings: Pairing[] }[];
+  /** `null` until revealed (except for organisers); empty for a tournament played without maps. */
   maps: string[] | null;
+  /** Games per pairing. Absent from servers that predate it. */
+  games?: number;
 }
 
 export type TournamentField =
@@ -211,7 +223,10 @@ export interface TournamentCreate {
   name: string;
   format: "single" | "double";
   field: TournamentField;
-  maps: string[];
+  /** Where games are played on maps: an odd number of them, one game each. */
+  maps?: string[];
+  /** Where games are played without maps: an odd number of games per pairing. */
+  games?: number;
 }
 
 export type ModerationAction = "suspend" | "ban" | "unban";
@@ -321,6 +336,11 @@ export function normalizeMatches(raw: unknown): MatchPage {
   const r = asRecord(raw);
   const matches = Array.isArray(r.matches) ? (r.matches as Match[]) : [];
   return { matches, next: typeof r.next === "string" ? r.next : null };
+}
+
+/** `GET config`, reading anything it does not know as the default. */
+export function normalizeConfig(raw: unknown): ServerConfig {
+  return { scenarios: asRecord(raw).scenarios === "none" ? "none" : DEFAULT_CONFIG.scenarios };
 }
 
 /** A list endpoint that answers `[...]`, `{<key>: [...]}`, or an object with one list in it. */
@@ -467,6 +487,14 @@ export class Api {
   }
   async maps(): Promise<MapInfo[]> {
     return listOf<MapInfo>(await this.request("GET", "maps"), "maps");
+  }
+  async config(): Promise<ServerConfig> {
+    try {
+      return normalizeConfig(await this.request("GET", "config"));
+    } catch (e) {
+      if (e instanceof ApiError && e.unavailable) return DEFAULT_CONFIG;
+      throw e;
+    }
   }
 
   // tournaments

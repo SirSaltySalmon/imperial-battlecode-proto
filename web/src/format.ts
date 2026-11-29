@@ -1,6 +1,6 @@
 // Pure text helpers behind the pages: error messages, ladder labels, match results, links.
 
-import { ApiError, type LadderRow, type Match, type MatchTeam, type Pairing } from "./api";
+import { ApiError, type LadderRow, type Match, type MatchTeam, type Pairing, type Tournament } from "./api";
 
 /** "45 s", "3 min", "2 h 5 min". */
 export function formatDuration(seconds: number): string {
@@ -210,6 +210,21 @@ export function checkTournamentMaps(maps: readonly string[]): string | null {
   if (maps.length === 0) return "Pick at least one map.";
   if (maps.length % 2 === 0) return "Use an odd number of maps, so a pairing cannot end level on maps.";
   return null;
+}
+
+/** A whole, odd number of at least one, where games are played without maps. */
+export function checkTournamentGames(games: number): string | null {
+  if (!Number.isInteger(games) || games < 1) return "Give a whole number of games, at least one.";
+  if (games % 2 === 0) return "Use an odd number of games, so a pairing cannot end level on games.";
+  return null;
+}
+
+/** "single elimination · running · 3 games per pairing · maps: a, b, c"; no maps part when there are none to show. */
+export function tournamentFacts(t: Pick<Tournament, "format" | "status" | "games" | "maps">): string {
+  const parts = [`${t.format} elimination`, t.status];
+  if (t.games !== undefined) parts.push(`${t.games} game${t.games === 1 ? "" : "s"} per pairing`);
+  if (t.maps && t.maps.length > 0) parts.push(`maps: ${t.maps.join(", ")}`);
+  return parts.join(" · ");
 }
 
 /** A link target from the server, if it is http(s) or same-origin; `null` for anything else (`javascript:`). */
