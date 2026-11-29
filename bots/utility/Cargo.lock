@@ -23,11 +23,11 @@ dependencies = [
 
 [[package]]
 name = "ibc-abi"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "ibc-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ibc-abi",
  "ibc-game",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "ibc-game"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "indexmap"
