@@ -1,0 +1,31 @@
+# A public demo on one small VM: deploy/docker-compose.yml plus a Cloudflare named tunnel in front of the
+# coordinator, so the box needs no open port, no TLS proxy and no certificate. Settings come from deploy/.env
+# (copy deploy/demo.env.example); docs/DEPLOY.md, "A demo on one free VM", has the whole sequence.
+#
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.demo.yml up -d --build
+#
+# In the tunnel's public hostname, the service is http://coordinator:8080 (the compose network).
+
+services:
+  coordinator:
+    environment:
+      IBC_PUBLIC_URL: ${IBC_PUBLIC_URL:?set IBC_PUBLIC_URL to the tunnel's https:// address}
+      IBC_COOKIE_SECURE: "true"
+      # Exactly one proxy (cloudflared) sits in front: rate limits go by the visitor's address.
+      IBC_TRUST_PROXY: "true"
+      IBC_ADMIN_EMAILS: ${IBC_ADMIN_EMAILS:-}
+
+  worker:
+    environment:
+      # Oracle's free VMs are ARM. A routing label only; set it to the box you run on.
+      IBC_WORKER_LABELS: ${IBC_WORKER_LABELS:-aarch64-linux}
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    restart: unless-stopped
+    depends_on:
+      - coordinator
+    # http2 rather than QUIC: steadier on networks that drop idle UDP.
+    command: tunnel --no-autoupdate --protocol http2 run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN to the token of the tunnel made in the Cloudflare dashboard}

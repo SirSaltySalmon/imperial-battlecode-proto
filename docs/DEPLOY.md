@@ -63,6 +63,36 @@ systemctl enable --now ibc-coordinator
 Workers on the same box register with the trusted token (`deploy/README.md`); rented machines boot from
 `deploy/cloud-init.yaml` with the untrusted one.
 
+### A demo on one free VM
+
+The Compose stack with a Cloudflare named tunnel in front (`deploy/docker-compose.demo.yml`), on a free
+Oracle Cloud VM (Always Free Ampere A1: 2 ARM cores, 12 GB). The tunnel makes the outbound connection, so the
+VM needs no open port, no TLS proxy and no certificate. Not yet run on ARM or on a VM; the images build from
+multi-arch bases and the release workflow cross-builds `aarch64`, but nothing has played a match there.
+
+1. **The VM.** In the Oracle console, create a compute instance: shape `VM.Standard.A1.Flex` with 2 OCPUs
+   and 12 GB, image Ubuntu 24.04, your SSH public key. Leave the security list alone: nothing comes in.
+2. **The tunnel.** In the Cloudflare dashboard, give the tunnel a public hostname (say `ibc.example.org`)
+   with service `HTTP`, URL `coordinator:8080`. Copy the tunnel's token from its install command.
+3. **The stack**, over SSH on the VM:
+
+   ```sh
+   curl -fsSL https://get.docker.com | sudo sh
+   git clone -b vercel-deployer https://github.com/SirSaltySalmon/imperial-battlecode-proto ibc && cd ibc
+   cp deploy/demo.env.example deploy/.env && nano deploy/.env    # tokens, TUNNEL_TOKEN, IBC_PUBLIC_URL
+   sudo docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.demo.yml up -d --build
+   ```
+
+   The first build compiles everything and takes a while on two cores; later ones reuse the cache.
+   `https://ibc.example.org/healthz` answers `ok` once the coordinator is up.
+4. **The teams**, from a checkout of the same commit on your own machine:
+   `IBC_ADMIN_TOKEN=<from deploy/.env> tools/seed_demo.sh https://ibc.example.org`. It loads the patch, the
+   maps and the nine reference bots as teams, as `tools/webstack_full.sh` does locally. Then sign up with the
+   `IBC_ADMIN_EMAILS` address before you share the link.
+
+The coordinator serves the web app and the viewer itself, so the tunnel's address is the whole site; Vercel
+in front (below) is optional. To start over, `docker compose ... down -v` deletes the data volume.
+
 ### The sites on Vercel, the coordinator elsewhere
 
 Vercel serves files and short-lived functions, so it cannot run the coordinator or a worker. It can serve the

@@ -9,5 +9,6 @@ out
 **/node_modules
 viewer/dist
 deploy/release
+deploy/.env
 web/dist
 packaging/pip/wheel-data
