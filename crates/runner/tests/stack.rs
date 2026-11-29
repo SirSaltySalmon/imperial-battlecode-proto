@@ -5,7 +5,7 @@
 //! decided by Cranelift for the CPU it compiles for, so that depth is not a function of the module. The
 //! runner counts the stack in stack units instead (`src/stack.rs`).
 
-use ibc_engine::Ruleset;
+use ibc_engine::{Match, Ruleset};
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput, MAX_STACK_UNITS};
 use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Trap};
 
@@ -143,9 +143,9 @@ fn run_recurser(frame: Frame, stack_limit: i32) -> MatchOutput {
       (func (export "_start") (loop $l (call $end_turn) (br $l))))"#;
     let bot =
         |name: &str, wat: &str| BotSpec::new(name, wat::parse_str(wat).unwrap());
-    run_match(MatchConfig {
+    run_match::<Match>(MatchConfig {
         rules,
-        map_text: include_str!("../../../maps/crossfire.ibcmap").into(),
+        scenario: include_str!("../../../maps/crossfire.ibcmap").into(),
         seed: 1,
         bots: [bot("recurser", &recurser(frame)), bot("idle", idle)],
         log_limit: 8 << 20,
@@ -209,13 +209,13 @@ fn a_limit_above_what_the_runner_supports_is_refused() {
     let bot = || BotSpec::new("recurser", wasm.clone());
     let cfg = MatchConfig {
         rules,
-        map_text: include_str!("../../../maps/crossfire.ibcmap").into(),
+        scenario: include_str!("../../../maps/crossfire.ibcmap").into(),
         seed: 1,
         bots: [bot(), bot()],
         log_limit: 1024,
         max_ticks: Some(1),
         frames: false,
     };
-    let err = run_match(cfg).err().expect("refused").to_string();
+    let err = run_match::<Match>(cfg).err().expect("refused").to_string();
     assert!(err.contains("stack_limit"), "{err}");
 }

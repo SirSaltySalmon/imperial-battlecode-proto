@@ -2,6 +2,7 @@
 //! (Rust std, wasi-libc) to start, print and abort. No filesystem, no clock, no entropy from the host.
 
 use crate::vm::{charge_now, log_guest, read_bytes, write_bytes, Exit, UnitData};
+use ibc_game::Game;
 use wasmtime::{Caller, Linker};
 
 pub const MODULE: &str = "wasi_snapshot_preview1";
@@ -38,7 +39,7 @@ pub const SUPPORTED: &[&str] = &[
     "poll_oneoff",
 ];
 
-fn put(caller: &mut Caller<'_, UnitData>, ptr: u32, bytes: &[u8]) -> i32 {
+fn put<G: Game>(caller: &mut Caller<'_, UnitData<G>>, ptr: u32, bytes: &[u8]) -> i32 {
     if write_bytes(caller, ptr, bytes) {
         ESUCCESS
     } else {
@@ -46,20 +47,20 @@ fn put(caller: &mut Caller<'_, UnitData>, ptr: u32, bytes: &[u8]) -> i32 {
     }
 }
 
-fn sizes_get(mut caller: Caller<'_, UnitData>, count: u32, size: u32) -> i32 {
+fn sizes_get<G: Game>(mut caller: Caller<'_, UnitData<G>>, count: u32, size: u32) -> i32 {
     let a = put(&mut caller, count, &0u32.to_le_bytes());
     let b = put(&mut caller, size, &0u32.to_le_bytes());
     a.max(b)
 }
 
-fn fd_write(
-    mut caller: Caller<'_, UnitData>,
+fn fd_write<G: Game>(
+    mut caller: Caller<'_, UnitData<G>>,
     fd: i32,
     iovs: u32,
     n: u32,
     out: u32,
 ) -> wasmtime::Result<i32> {
-    charge_now(&mut caller, ibc_abi::FUEL_IOV * u64::from(n.min(MAX_IOVS)))?;
+    charge_now(&mut caller, G::FUEL_IOV * u64::from(n.min(MAX_IOVS)))?;
     if fd != 1 && fd != 2 {
         return Ok(EBADF);
     }
@@ -69,7 +70,7 @@ fn fd_write(
         let Some(at) = iovs.checked_add(i * 8) else {
             return Ok(EFAULT);
         };
-        if !read_bytes(&caller, at, &mut iov) {
+        if !read_bytes(&mut caller, at, &mut iov) {
             return Ok(EFAULT);
         }
         let ptr = u32::from_le_bytes(iov[..4].try_into().unwrap());
@@ -82,10 +83,10 @@ fn fd_write(
     Ok(put(&mut caller, out, &written.to_le_bytes()))
 }
 
-fn random_get(mut caller: Caller<'_, UnitData>, buf: u32, len: u32) -> wasmtime::Result<i32> {
+fn random_get<G: Game>(mut caller: Caller<'_, UnitData<G>>, buf: u32, len: u32) -> wasmtime::Result<i32> {
     charge_now(
         &mut caller,
-        ibc_abi::FUEL_RANDOM * u64::from(len.min(MAX_RANDOM).div_ceil(8)),
+        G::FUEL_RANDOM * u64::from(len.min(MAX_RANDOM).div_ceil(8)),
     )?;
     if len > MAX_RANDOM {
         return Ok(EINVAL);
@@ -95,27 +96,27 @@ fn random_get(mut caller: Caller<'_, UnitData>, buf: u32, len: u32) -> wasmtime:
     Ok(put(&mut caller, buf, &bytes))
 }
 
-pub fn add_to_linker(l: &mut Linker<UnitData>) -> wasmtime::Result<()> {
-    l.func_wrap(MODULE, "fd_write", fd_write)?;
-    l.func_wrap(MODULE, "proc_exit", |mut caller: Caller<'_, UnitData>, code: i32| -> wasmtime::Result<()> {
+pub fn add_to_linker<G: Game>(l: &mut Linker<UnitData<G>>) -> wasmtime::Result<()> {
+    l.func_wrap(MODULE, "fd_write", fd_write::<G>)?;
+    l.func_wrap(MODULE, "proc_exit", |mut caller: Caller<'_, UnitData<G>>, code: i32| -> wasmtime::Result<()> {
         caller.data_mut().exit = Some(Exit::ProcExit(code));
         Err(wasmtime::Error::msg("proc_exit"))
     })?;
-    l.func_wrap(MODULE, "environ_sizes_get", sizes_get)?;
-    l.func_wrap(MODULE, "args_sizes_get", sizes_get)?;
-    l.func_wrap(MODULE, "environ_get", |_: Caller<'_, UnitData>, _: u32, _: u32| -> i32 { ESUCCESS })?;
-    l.func_wrap(MODULE, "args_get", |_: Caller<'_, UnitData>, _: u32, _: u32| -> i32 { ESUCCESS })?;
-    l.func_wrap(MODULE, "clock_time_get", |mut caller: Caller<'_, UnitData>, _id: i32, _prec: i64, out: u32| -> i32 {
+    l.func_wrap(MODULE, "environ_sizes_get", sizes_get::<G>)?;
+    l.func_wrap(MODULE, "args_sizes_get", sizes_get::<G>)?;
+    l.func_wrap(MODULE, "environ_get", |_: Caller<'_, UnitData<G>>, _: u32, _: u32| -> i32 { ESUCCESS })?;
+    l.func_wrap(MODULE, "args_get", |_: Caller<'_, UnitData<G>>, _: u32, _: u32| -> i32 { ESUCCESS })?;
+    l.func_wrap(MODULE, "clock_time_get", |mut caller: Caller<'_, UnitData<G>>, _id: i32, _prec: i64, out: u32| -> i32 {
         // Every clock reads the tick number: 1 tick = 1 ms.
         let now = caller.data().tick() as u64 * 1_000_000;
         put(&mut caller, out, &now.to_le_bytes())
     })?;
-    l.func_wrap(MODULE, "random_get", random_get)?;
-    l.func_wrap(MODULE, "fd_close", |_: Caller<'_, UnitData>, _fd: i32| -> i32 { EBADF })?;
-    l.func_wrap(MODULE, "fd_seek", |_: Caller<'_, UnitData>, _fd: i32, _off: i64, _whence: i32, _out: u32| -> i32 {
+    l.func_wrap(MODULE, "random_get", random_get::<G>)?;
+    l.func_wrap(MODULE, "fd_close", |_: Caller<'_, UnitData<G>>, _fd: i32| -> i32 { EBADF })?;
+    l.func_wrap(MODULE, "fd_seek", |_: Caller<'_, UnitData<G>>, _fd: i32, _off: i64, _whence: i32, _out: u32| -> i32 {
         EBADF
     })?;
-    l.func_wrap(MODULE, "fd_fdstat_get", |mut caller: Caller<'_, UnitData>, fd: i32, out: u32| -> i32 {
+    l.func_wrap(MODULE, "fd_fdstat_get", |mut caller: Caller<'_, UnitData<G>>, fd: i32, out: u32| -> i32 {
         if !(0..=2).contains(&fd) {
             return EBADF;
         }
@@ -126,9 +127,9 @@ pub fn add_to_linker(l: &mut Linker<UnitData>) -> wasmtime::Result<()> {
         stat[8..16].copy_from_slice(&rights.to_le_bytes());
         put(&mut caller, out, &stat)
     })?;
-    l.func_wrap(MODULE, "fd_prestat_get", |_: Caller<'_, UnitData>, _fd: i32, _out: u32| -> i32 { EBADF })?;
-    l.func_wrap(MODULE, "fd_prestat_dir_name", |_: Caller<'_, UnitData>, _fd: i32, _p: u32, _l: u32| -> i32 { EBADF })?;
-    l.func_wrap(MODULE, "fd_read", |mut caller: Caller<'_, UnitData>, fd: i32, _iovs: u32, _n: u32, out: u32| -> i32 {
+    l.func_wrap(MODULE, "fd_prestat_get", |_: Caller<'_, UnitData<G>>, _fd: i32, _out: u32| -> i32 { EBADF })?;
+    l.func_wrap(MODULE, "fd_prestat_dir_name", |_: Caller<'_, UnitData<G>>, _fd: i32, _p: u32, _l: u32| -> i32 { EBADF })?;
+    l.func_wrap(MODULE, "fd_read", |mut caller: Caller<'_, UnitData<G>>, fd: i32, _iovs: u32, _n: u32, out: u32| -> i32 {
         if fd != 0 {
             return EBADF;
         }
@@ -137,12 +138,12 @@ pub fn add_to_linker(l: &mut Linker<UnitData>) -> wasmtime::Result<()> {
     l.func_wrap(
         MODULE,
         "path_open",
-        |_: Caller<'_, UnitData>, _fd: i32, _df: i32, _p: u32, _pl: u32, _of: i32, _rb: i64, _ri: i64, _ff: i32, _out: u32| -> i32 {
+        |_: Caller<'_, UnitData<G>>, _fd: i32, _df: i32, _p: u32, _pl: u32, _of: i32, _rb: i64, _ri: i64, _ff: i32, _out: u32| -> i32 {
             EBADF
         },
     )?;
-    l.func_wrap(MODULE, "sched_yield", |_: Caller<'_, UnitData>| -> i32 { ESUCCESS })?;
-    l.func_wrap(MODULE, "poll_oneoff", |_: Caller<'_, UnitData>, _in: u32, _out: u32, _n: u32, _ev: u32| -> i32 {
+    l.func_wrap(MODULE, "sched_yield", |_: Caller<'_, UnitData<G>>| -> i32 { ESUCCESS })?;
+    l.func_wrap(MODULE, "poll_oneoff", |_: Caller<'_, UnitData<G>>, _in: u32, _out: u32, _n: u32, _ev: u32| -> i32 {
         ENOSYS
     })?;
     Ok(())

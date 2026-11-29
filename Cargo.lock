@@ -934,6 +934,7 @@ name = "ibc-engine"
 version = "0.3.0"
 dependencies = [
  "ibc-abi",
+ "ibc-game",
  "serde_json",
  "toml",
 ]
@@ -946,6 +947,10 @@ dependencies = [
  "ibc-replay",
  "serde_json",
 ]
+
+[[package]]
+name = "ibc-game"
+version = "0.3.0"
 
 [[package]]
 name = "ibc-maptool"
@@ -983,6 +988,7 @@ dependencies = [
  "anyhow",
  "ibc-abi",
  "ibc-engine",
+ "ibc-game",
  "ibc-replay",
  "serde",
  "serde_json",

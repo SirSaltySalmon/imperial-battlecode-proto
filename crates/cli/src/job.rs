@@ -83,9 +83,9 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Run the match and write `replay.ibcr`, `summary.json`, `team-a.log`, `team-b.log` (and `frames.jsonl`).
 pub fn execute(job: &JobSpec) -> Result<JobResult> {
     let map_text = String::from_utf8(read(&job.map)?).map_err(|_| anyhow!("{}: map is not UTF-8", job.map.display()))?;
-    let out = ibc_runner::run_match(MatchConfig {
+    let out = ibc_runner::run_match::<ibc_engine::Match>(MatchConfig {
         rules: ibc_engine::Ruleset::builtin(),
-        map_text,
+        scenario: map_text,
         seed: job.seed,
         bots: [job.bot_a.spec()?, job.bot_b.spec()?],
         log_limit: ibc_runner::DEFAULT_LOG_LIMIT,

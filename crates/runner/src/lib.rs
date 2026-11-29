@@ -1,25 +1,27 @@
-//! Wasmtime host: runs a match between two wasm bots on `ibc-engine` and records the replay.
+//! Wasmtime host: runs a match between two wasm bots on any `ibc_game::Game` and records the replay.
 //!
 //! Bots are `wasm32-wasip1` command modules. Every unit gets its own instance of its team's module;
-//! `_start` never returns and calls the import `ibc.end_turn` once per tick. See `vm` for the fuel model,
-//! `stack` for the recursion limit and `wasi` for the (deterministic, hand-written) WASI shim.
+//! `_start` never returns and calls the import `end_turn` once per tick. See `vm` for the fuel model and the
+//! host calls, `stack` for the recursion limit and `wasi` for the (deterministic, hand-written) WASI shim.
 
+mod record;
 mod stack;
 mod vm;
 mod wasi;
 
 use anyhow::{anyhow, bail, Context as _, Result};
-use ibc_engine::{Map, Match, Ruleset};
+use ibc_game::{Game, Rules};
 use ibc_replay::{
-    hash_hex, sha256_hex, BotInfo, Fault, Header, HeaderRules, MatchResult, Record, Replay, ReplayWriter, Summary,
-    TeamFuel, TeamSummary,
+    hash_hex, sha256_hex, BotInfo, Fault, MatchResult, Record, Replay, ReplayWriter, Summary, TeamFuel, TeamSummary,
 };
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use vm::{lock, TurnEnd, UnitData, UnitVm};
 use wasmtime::{Collector, Config, Engine, ExternType, Linker, Module};
 
-pub use vm::IBC_IMPORTS;
+pub use ibc_game::import_names;
+pub use record::Recorded;
 pub use wasi::SUPPORTED as WASI_IMPORTS;
 
 /// Exact version of the `wasmtime` crate this host is built with (pinned with `=` in Cargo.toml).
@@ -42,8 +44,9 @@ const HOST_STACK_BYTES: usize = 3 << 19;
 pub struct BotSpec {
     pub name: String,
     pub wasm: Vec<u8>,
-    /// The bot's language, which picks its row of the ruleset's `[[language]]` table (fuel and memory
-    /// multipliers); a language without a row gets the `default` row. `language_of` reads it from a module.
+    /// The bot's language, which picks its row of the rules' `[[language]]` table (fuel and memory
+    /// multipliers, `ibc_game::limits`); a language without a row gets the `default` row. `language_of` reads
+    /// it from a module.
     pub language: String,
     /// Replaces the fuel multiplier of the language's row (a local experiment, a bench job). Resolution 0.001.
     pub fuel_override: Option<f64>,
@@ -63,21 +66,22 @@ pub fn language_of(wasm: &[u8]) -> String {
     let named = ibc_replay::detect_languages(wasm);
     match (named.len(), named.into_iter().next()) {
         (1, Some(only)) => only,
-        _ => ibc_engine::language::DEFAULT_LANGUAGE.to_string(),
+        _ => ibc_game::limits::DEFAULT_LANGUAGE.to_string(),
     }
 }
 
-pub struct MatchConfig {
-    pub rules: Ruleset,
-    pub map_text: String,
+pub struct MatchConfig<G: Game> {
+    pub rules: G::Rules,
+    /// The text of the scenario the match is played in (`Game::new`; for the shooter, a map).
+    pub scenario: String,
     pub seed: u64,
     /// Team A, team B.
     pub bots: [BotSpec; 2],
     /// Byte cap of each unit's log.
     pub log_limit: usize,
-    /// Stop after this many ticks even if the engine has not ended the match.
+    /// Stop after this many ticks even if the game has not ended the match.
     pub max_ticks: Option<u32>,
-    /// Collect `Match::frame_json()` before the first tick and after every step.
+    /// Collect `Game::frame_json()` before the first tick and after every step.
     pub frames: bool,
 }
 
@@ -111,9 +115,11 @@ pub struct MatchOutput {
 
 struct HostEnv {
     engine: Engine,
-    linker: Linker<UnitData>,
-    /// Compiled modules by wasm sha256 and stack limit, shared by every match in this process.
-    modules: Mutex<HashMap<(String, u32), Module>>,
+    /// One linker per game, built on its first match and kept for the process (`linker`).
+    linkers: Mutex<HashMap<TypeId, &'static (dyn Any + Send + Sync)>>,
+    /// Compiled modules by game, wasm sha256 and stack limit, shared by every match in this process. Keyed
+    /// by game because each game's imports decide whether a module is usable (`check_module`).
+    modules: Mutex<HashMap<(TypeId, String, u32), Module>>,
 }
 
 const MODULE_CACHE_ENTRIES: usize = 64;
@@ -149,10 +155,7 @@ fn host() -> Result<&'static HostEnv> {
             c.wasm_gc(false);
             c.collector(Collector::Null);
             let engine = Engine::new(&c)?;
-            let mut linker = Linker::new(&engine);
-            vm::add_to_linker(&mut linker)?;
-            wasi::add_to_linker(&mut linker)?;
-            Ok(HostEnv { engine, linker, modules: Mutex::new(HashMap::new()) })
+            Ok(HostEnv { engine, linkers: Mutex::new(HashMap::new()), modules: Mutex::new(HashMap::new()) })
         };
         build().map_err(|e| format!("{e:#}"))
     })
@@ -160,12 +163,32 @@ fn host() -> Result<&'static HostEnv> {
     .map_err(|e| anyhow!("wasmtime setup failed: {e}"))
 }
 
-/// Check that a module only needs what this host provides. The error lists every offending import.
-fn check_module(module: &Module) -> std::result::Result<(), String> {
+/// The linker of game `G`: the platform's imports, the game's host calls (`vm`) and WASI (`wasi`).
+fn linker<G: Game>(env: &HostEnv) -> Result<&'static Linker<UnitData<G>>> {
+    let mut linkers = env.linkers.lock().unwrap_or_else(|e| e.into_inner());
+    let any = match linkers.get(&TypeId::of::<G>()) {
+        Some(&any) => any,
+        None => {
+            let mut linker = Linker::<UnitData<G>>::new(&env.engine);
+            vm::add_to_linker(&mut linker)
+                .and_then(|()| wasi::add_to_linker(&mut linker))
+                .map_err(|e| anyhow!("wasmtime setup failed: {e:#}"))?;
+            let any: &'static (dyn Any + Send + Sync) = Box::leak(Box::new(linker));
+            linkers.insert(TypeId::of::<G>(), any);
+            any
+        }
+    };
+    Ok(any.downcast_ref().expect("linkers are keyed by their game"))
+}
+
+/// Check that a module only needs what this host provides for game `G`. The error lists every offending
+/// import.
+fn check_module<G: Game>(module: &Module) -> std::result::Result<(), String> {
+    let imports = import_names::<G>();
     let mut bad = Vec::new();
     for imp in module.imports() {
         let known = match imp.module() {
-            m if m == ibc_abi::IMPORT_MODULE => IBC_IMPORTS.contains(&imp.name()),
+            m if m == G::IMPORT_MODULE => imports.contains(&imp.name()),
             wasi::MODULE => WASI_IMPORTS.contains(&imp.name()),
             _ => false,
         };
@@ -188,22 +211,22 @@ fn check_module(module: &Module) -> std::result::Result<(), String> {
 
 /// Validate a bot module, limit its stack to `stack_limit` units (`stack`), compile it and check its imports
 /// and exports.
-fn compile(env: &HostEnv, wasm: &[u8], stack_limit: u32) -> Result<Module> {
+fn compile<G: Game>(env: &HostEnv, wasm: &[u8], stack_limit: u32) -> Result<Module> {
     wt(Module::validate(&env.engine, wasm)).context("invalid wasm")?;
     let limited = stack::instrument(wasm, stack_limit).map_err(|e| anyhow!("cannot limit its stack: {e}"))?;
     let module = wt(Module::new(&env.engine, &limited)).context("invalid wasm after limiting its stack")?;
-    check_module(&module).map_err(|e| anyhow!(e))?;
+    check_module::<G>(&module).map_err(|e| anyhow!(e))?;
     Ok(module)
 }
 
 /// Compile (or fetch from the process-wide cache) and validate a bot module. Returns it with its sha256.
-fn load_module(env: &HostEnv, bot: &BotSpec, stack_limit: u32) -> Result<(Module, String)> {
+fn load_module<G: Game>(env: &HostEnv, bot: &BotSpec, stack_limit: u32) -> Result<(Module, String)> {
     let sha = sha256_hex(&bot.wasm);
-    let key = (sha.clone(), stack_limit);
+    let key = (TypeId::of::<G>(), sha.clone(), stack_limit);
     if let Some(m) = env.modules.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Ok((m.clone(), sha));
     }
-    let module = compile(env, &bot.wasm, stack_limit).map_err(|e| anyhow!("bot `{}`: {e:#}", bot.name))?;
+    let module = compile::<G>(env, &bot.wasm, stack_limit).map_err(|e| anyhow!("bot `{}`: {e:#}", bot.name))?;
     let mut cache = env.modules.lock().unwrap_or_else(|e| e.into_inner());
     if cache.len() >= MODULE_CACHE_ENTRIES {
         cache.clear();
@@ -212,9 +235,9 @@ fn load_module(env: &HostEnv, bot: &BotSpec, stack_limit: u32) -> Result<(Module
     Ok((module, sha))
 }
 
-/// Validate a bot without running it: compiles it as a match would and checks imports/exports.
-pub fn check_wasm(wasm: &[u8]) -> Result<()> {
-    compile(host()?, wasm, MAX_STACK_UNITS).map(drop)
+/// Validate a bot of game `G` without running it: compiles it as a match would and checks imports/exports.
+pub fn check_wasm<G: Game>(wasm: &[u8]) -> Result<()> {
+    compile::<G>(host()?, wasm, MAX_STACK_UNITS).map(drop)
 }
 
 fn milli(mult: f64) -> Result<u64> {
@@ -234,40 +257,40 @@ fn scale(base: u64, milli: u64) -> u64 {
 }
 
 /// Drives some units from outside the runner (a human at a keyboard, a test script) instead of their team's
-/// wasm bot. A driven unit acts through the same `ibc_abi::Host` calls as a bot, at its place in the turn
-/// order, so the engine validates it the same way and the replay records it the same way.
-pub trait Driver {
+/// wasm bot. A driven unit acts on the game through the same calls its bot's host calls make, at its place in
+/// the turn order, so the game validates it the same way and the replay records it the same way.
+pub trait Driver<G> {
     /// True if this unit is always driven here and never runs its team's bot. Asked once per unit before
     /// tick 0. A team whose units are all driven needs no module: its `BotSpec::wasm` is not loaded and the
     /// replay header gives it an empty sha256.
     fn drives(&self, unit: u32, team: i32) -> bool;
     /// Sees the match before the first tick and after every step. May block (a human thinking, a tick
     /// clock). Returning false stops the match there; it is then recorded as unfinished.
-    fn observe(&mut self, game: &Match) -> bool;
-    /// Offered every unit's turn, at its place in the turn order. Returns true if it took the turn (issued
-    /// the unit's acts on `game` through `ibc_abi::Host`, or chose to make none): the unit's bot then does
-    /// not run this tick and resumes where it was on a later one. The answer is ignored for units `drives`
-    /// claimed, which never run a bot.
-    fn turn(&mut self, unit: u32, game: &mut Match) -> bool;
+    fn observe(&mut self, game: &G) -> bool;
+    /// Offered every unit's turn, at its place in the turn order. Returns true if it took the turn (made the
+    /// unit's calls on `game`, or chose to make none): the unit's bot then does not run this tick and
+    /// resumes where it was on a later one. The answer is ignored for units `drives` claimed, which never run
+    /// a bot.
+    fn turn(&mut self, unit: u32, game: &mut G) -> bool;
 }
 
 /// No unit is driven from outside: every unit runs its team's bot.
 struct Bots;
 
-impl Driver for Bots {
+impl<G> Driver<G> for Bots {
     fn drives(&self, _unit: u32, _team: i32) -> bool {
         false
     }
-    fn observe(&mut self, _game: &Match) -> bool {
+    fn observe(&mut self, _game: &G) -> bool {
         true
     }
-    fn turn(&mut self, _unit: u32, _game: &mut Match) -> bool {
+    fn turn(&mut self, _unit: u32, _game: &mut G) -> bool {
         false
     }
 }
 
 /// The module of each team and its sha256, loaded only if one of the team's units runs it (not driven).
-fn load_team_modules(
+fn load_team_modules<G: Game>(
     env: &HostEnv,
     bots: &[BotSpec; 2],
     teams: &[i32],
@@ -278,7 +301,7 @@ fn load_team_modules(
     let mut shas = [String::new(), String::new()];
     for t in 0..2 {
         if (0..teams.len()).any(|u| !driven[u] && teams[u] == t as i32) {
-            let (module, sha) = load_module(env, &bots[t], stack_limit)?;
+            let (module, sha) = load_module::<G>(env, &bots[t], stack_limit)?;
             modules[t] = Some(module);
             shas[t] = sha;
         }
@@ -286,36 +309,36 @@ fn load_team_modules(
     Ok((modules, shas))
 }
 
-pub fn run_match(cfg: MatchConfig) -> Result<MatchOutput> {
+pub fn run_match<G: Recorded>(cfg: MatchConfig<G>) -> Result<MatchOutput> {
     run_driven(cfg, &mut Bots)
 }
 
 /// `run_match` with some units driven by `driver` instead of their bots (see `Driver`).
-pub fn run_driven(cfg: MatchConfig, driver: &mut dyn Driver) -> Result<MatchOutput> {
+pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) -> Result<MatchOutput> {
     let env = host()?;
-    let map = Map::parse(&cfg.map_text).map_err(|e| anyhow!("map: {e}"))?;
+    let linker = linker::<G>(env)?;
+    let scenario_hash = hash_hex(G::scenario_hash(&cfg.scenario).map_err(|e| anyhow!(e))?);
+    let limits = cfg.rules.limits();
     // Each team's allowances: its language's row, the fuel multiplier unless the run overrides it.
-    let rows = [cfg.rules.language(&cfg.bots[0].language), cfg.rules.language(&cfg.bots[1].language)];
+    let rows = [limits.language(&cfg.bots[0].language), limits.language(&cfg.bots[1].language)];
     let fuel_milli = |t: usize| match cfg.bots[t].fuel_override {
         Some(m) => milli(m),
         None => Ok(rows[t].fuel_milli as u64),
     };
     let mults = [fuel_milli(0)?, fuel_milli(1)?];
-    let stack_limit = cfg.rules.stack_limit as u32;
+    let stack_limit = limits.stack_limit;
     if stack_limit > MAX_STACK_UNITS {
         bail!("rules: stack_limit {stack_limit} is above what this runner supports ({MAX_STACK_UNITS})");
     }
-    let ruleset_hash = hash_hex(cfg.rules.hash());
-    let header_rules = HeaderRules::of(&cfg.rules);
-    let map_hash = hash_hex(map.hash());
-    // Each team's linear memory cap per unit (`memory_bytes` times its language's row), read before the
-    // ruleset moves into the match.
-    let memory_limit = rows.clone().map(|r| usize::try_from(r.memory_cap(cfg.rules.memory_bytes)).unwrap_or(usize::MAX));
-    let game = Arc::new(Mutex::new(Match::new(cfg.rules, map, cfg.seed)));
+    let ruleset_hash = hash_hex(Rules::hash(&cfg.rules));
+    let header_rules = record::header_rules::<G>(&cfg.rules);
+    // Each team's linear memory cap per unit (`memory_bytes` times its language's row).
+    let memory_limit = rows.clone().map(|r| usize::try_from(r.memory_cap(limits.memory_bytes)).unwrap_or(usize::MAX));
+    let game = Arc::new(Mutex::new(G::new(cfg.rules, &cfg.scenario, cfg.seed).map_err(|e| anyhow!(e))?));
     let n = lock(&game).unit_count();
     let teams: Vec<i32> = (0..n).map(|u| lock(&game).unit_team(u)).collect();
     let driven: Vec<bool> = (0..n).map(|u| driver.drives(u, teams[u as usize])).collect();
-    let (modules, shas) = load_team_modules(env, &cfg.bots, &teams, &driven, stack_limit)?;
+    let (modules, shas) = load_team_modules::<G>(env, &cfg.bots, &teams, &driven, stack_limit)?;
 
     let bot_info = |i: usize| BotInfo {
         name: cfg.bots[i].name.clone(),
@@ -325,38 +348,26 @@ pub fn run_driven(cfg: MatchConfig, driver: &mut dyn Driver) -> Result<MatchOutp
         language: cfg.bots[i].language.clone(),
         memory_multiplier: rows[i].memory_milli as f64 / 1000.0,
     };
-    let header = Header {
-        engine_version: ibc_engine::ENGINE_VERSION.to_string(),
-        ruleset_hash: ruleset_hash.clone(),
-        map_hash: map_hash.clone(),
-        map_text: cfg.map_text.clone(),
-        seed: cfg.seed,
-        wasmtime_version: WASMTIME_VERSION.to_string(),
-        abi_version: ibc_abi::ABI_VERSION,
-        bots: [bot_info(0), bot_info(1)],
-        result: MatchResult { winner: None, score: [0, 0], ticks: 0, finished: false },
-        team_size: n / 2,
-        redacted: [false, false],
-        rules: header_rules,
-    };
+    let bots = [bot_info(0), bot_info(1)];
+    let header = record::header::<G>(header_rules, &ruleset_hash, &scenario_hash, &cfg.scenario, cfg.seed, bots, n);
     let mut writer = ReplayWriter::new(header);
 
     let mut units: Vec<UnitStats> = Vec::with_capacity(n as usize);
-    let mut vms: Vec<Option<UnitVm>> = Vec::with_capacity(n as usize);
+    let mut vms: Vec<Option<UnitVm<G>>> = Vec::with_capacity(n as usize);
     let mut logs: Vec<Vec<u8>> = vec![Vec::new(); n as usize];
     let mut faults: Vec<Fault> = Vec::new();
 
-    // Records a fault at the current point of the current tick, in the replay and in the engine.
+    // Records a fault at the current point of the current tick, in the replay and in the game.
     let fault = |unit: u32,
                      reason: String,
-                     vm: Option<UnitVm>,
+                     vm: Option<UnitVm<G>>,
                      writer: &mut ReplayWriter,
                      units: &mut Vec<UnitStats>,
                      logs: &mut Vec<Vec<u8>>,
                      faults: &mut Vec<Fault>| {
         let mut g = lock(&game);
         // Inputs accepted so far stay ahead of the fault in the replay, exactly as they happened.
-        writer.inputs(g.take_inputs());
+        record::take_inputs(writer, &mut *g);
         writer.fault(unit);
         g.fault(unit);
         let tick = g.tick();
@@ -387,7 +398,7 @@ pub fn run_driven(cfg: MatchConfig, driver: &mut dyn Driver) -> Result<MatchOutp
         };
         match UnitVm::new(
             &env.engine,
-            &env.linker,
+            linker,
             module,
             game.clone(),
             unit,
@@ -455,7 +466,7 @@ pub fn run_driven(cfg: MatchConfig, driver: &mut dyn Driver) -> Result<MatchOutp
             team_fuel[t].max_per_tick = team_fuel[t].max_per_tick.max(tick_fuel[t]);
         }
         let mut g = lock(&game);
-        writer.inputs(g.take_inputs());
+        record::take_inputs(&mut writer, &mut *g);
         writer.draws(g.take_debug());
         g.step();
         let hashes = g.state_hashes();
@@ -509,11 +520,11 @@ pub fn run_driven(cfg: MatchConfig, driver: &mut dyn Driver) -> Result<MatchOutp
         teams: [team(0), team(1)],
         faults,
         seed: cfg.seed,
-        engine_version: ibc_engine::ENGINE_VERSION.to_string(),
+        engine_version: G::ENGINE_VERSION.to_string(),
         wasmtime_version: WASMTIME_VERSION.to_string(),
-        abi_version: ibc_abi::ABI_VERSION,
+        abi_version: G::ABI_VERSION,
         ruleset_hash,
-        map_hash,
+        map_hash: scenario_hash,
         final_state_hash: hash_hex(final_hash),
         replay_sha256,
         game: game_summary,

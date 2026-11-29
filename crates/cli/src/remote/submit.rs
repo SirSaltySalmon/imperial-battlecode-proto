@@ -18,7 +18,7 @@ fn module(bot: &Path, language: Option<String>) -> CliResult<Module> {
     if bot.is_file() {
         let bytes =
             std::fs::read(bot).map_err(|e| CliError::other(format!("{}: {e}", bot.display())))?;
-        ibc_runner::check_wasm(&bytes).map_err(|e| {
+        ibc_runner::check_wasm::<ibc_engine::Match>(&bytes).map_err(|e| {
             CliError::other(format!("{} is not a usable bot: {e:#}", bot.display()))
         })?;
         let sha256 = ibc_replay::sha256_hex(&bytes);

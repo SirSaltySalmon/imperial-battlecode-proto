@@ -51,7 +51,11 @@ If all three are level the game is **drawn**. A game cut off by `max_ticks` is d
 **Game** (also **match**). One map played to a result: first to `rounds_to_win` rounds, with overtime and
 tie-break as above. A game is a pure function of (patch, map, bot A, bot B, seed). "Match" is the engine's word
 (`ibc_engine::Match`, `ibc run`); "game" is the platform's (`games` in a series). They mean the same thing. A
-game never means several maps.
+game never means several maps. The trait `ibc_game::Game` is one game as the platform drives it;
+`ibc_engine::Match` implements it.
+
+**Scenario.** What a game is played in, as the text the platform hands the game (`MatchConfig::scenario`,
+`ibc_game::Game::new`). Here it is always a map; the platform says scenario because it does not parse it.
 
 **Series.** Several games between the same two submissions, one map each, distinct maps. The platform rates,
 lists and requests series (`GET series/{id}`). A ranked series has `IBC_RANKED_GAMES` games (default 3; the

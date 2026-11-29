@@ -3,7 +3,7 @@
 //! where the budget was not kept, instead of silently miscounting fuel in matches.
 
 use super::*;
-use ibc_engine::{Map, Ruleset};
+use ibc_engine::{Map, Match, Ruleset};
 
 /// Longest check-free path of the bots below, in fuel (about 9; the margin allows for operator costs).
 const PATH: u64 = 16;
@@ -59,20 +59,21 @@ const BUDGETS: &[u64] = &[100_000, 1_000, 250_000, 40_000, 3, 7, 60_000, 1, 2_00
 const BROKEN: &str = "fuel read or re-armed between polls is no longer exact: re-check the SAFETY argument of \
                       `UnitVm::store_mut` against this Wasmtime";
 
-fn unit_vm(wat: &str) -> UnitVm {
+fn unit_vm(wat: &str) -> UnitVm<Match> {
     let env = crate::host().unwrap();
     let module = Module::new(&env.engine, wat::parse_str(wat).unwrap()).unwrap();
     let map = Map::parse(include_str!("../../../../maps/crossfire.ibcmap")).unwrap();
     let rules = Ruleset::builtin();
     let (memory, stack) = (rules.memory_bytes as usize, rules.stack_limit as u32);
     let game = Arc::new(Mutex::new(Match::new(rules, map, 1)));
-    UnitVm::new(&env.engine, &env.linker, &module, game, 0, 1, 1 << 10, memory, stack).unwrap()
+    let linker = crate::linker::<Match>(env).unwrap();
+    UnitVm::new(&env.engine, linker, &module, game, 0, 1, 1 << 10, memory, stack).unwrap()
 }
 
 /// Runs one turn per budget and checks each against the fuel model (module docs): a turn runs at most one
 /// check-free path past its allowance, a turn that ran out of fuel used at least its allowance, and the
 /// overshoot is the debt the next turn starts with. Returns the fuel used and how each turn ended.
-fn run_checked(vm: &mut UnitVm, budgets: &[u64]) -> Vec<(u64, bool)> {
+fn run_checked(vm: &mut UnitVm<Match>, budgets: &[u64]) -> Vec<(u64, bool)> {
     let mut debt = 0;
     let mut turns = Vec::new();
     for (i, &budget) in budgets.iter().enumerate() {
