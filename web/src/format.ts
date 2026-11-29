@@ -171,15 +171,15 @@ export function pairingSide(p: Pairing, side: "a" | "b"): string {
   return name ?? id ?? (p.state === "waiting" ? "to be decided" : "bye");
 }
 
-/** "2–1 maps", "rounds 25–24", "seed": how the winner of a pairing was decided. */
+/** "games 2–1", "score 25–24", "higher seed (...)": how the winner of a pairing was decided. */
 export function decidedText(p: Pairing): string {
   switch (p.decided_by) {
-    case "maps":
-      return p.maps_won ? `maps ${p.maps_won[0]}–${p.maps_won[1]}` : "maps";
-    case "rounds":
-      return p.rounds_won ? `rounds ${p.rounds_won[0]}–${p.rounds_won[1]}` : "rounds";
+    case "games":
+      return p.games_won ? `games ${p.games_won[0]}–${p.games_won[1]}` : "games";
+    case "score":
+      return p.score ? `score ${p.score[0]}–${p.score[1]}` : "score";
     case "seed":
-      return "higher seed (level on maps and rounds)";
+      return "higher seed (level on games and score)";
     default:
       return "";
   }

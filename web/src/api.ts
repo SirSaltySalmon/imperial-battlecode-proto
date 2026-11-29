@@ -170,7 +170,7 @@ export interface MapInfo {
   in_pool: boolean;
 }
 
-export type DecidedBy = "maps" | "rounds" | "seed";
+export type DecidedBy = "games" | "score" | "seed";
 
 export interface Pairing {
   a: string | null;
@@ -179,8 +179,8 @@ export interface Pairing {
   b_name?: string | null;
   seed_a: number | null;
   seed_b: number | null;
-  maps_won: [number, number] | null;
-  rounds_won: [number, number] | null;
+  games_won: [number, number] | null;
+  score: [number, number] | null;
   winner: string | null;
   decided_by: DecidedBy | null;
   /** `waiting`: a seat is still to be decided; `bye`: one seat is empty; `empty`: nobody plays it (an unneeded

@@ -58,10 +58,10 @@ POST /v1/admin/tournaments
   `waiting` until the grand final is decided, then `running` and `done`, or `empty` if it was not needed.
 - **A pairing** is one `tournament` series: one game per tournament map, in map order, with the locked
   submissions; engine slots alternate from a coin flip on the series id. Tournament series are never rated.
-- **Deciding a pairing** when its series closes: more maps won (a drawn map is half to each); if level, more
-  rounds won across all its maps (regulation and overtime alike, from the result `score`); if still level, the
-  higher seed advances and `decided_by` is `"seed"`, so organisers can filter for it. A map that could not be
-  run or ended unfinished counts no map but keeps its rounds.
+- **Deciding a pairing** when its series closes: more games won (a drawn game is half to each); if level, the
+  larger score summed over all its games (the job result's `score`: here rounds won, overtime included); if
+  still level, the higher seed advances and `decided_by` is `"seed"`, so organisers can filter for it. A game
+  that ended unfinished counts no game but keeps its score; one that could not be run counts for nothing.
 - **Games that could not be run** (dead-lettered: timed out on two machines, a missing blob, out of attempts):
   the pairing is played again, whole, as a new series, until it has used three series; then it is decided on
   the games that did finish (by seed, flagged, if none did).
@@ -100,13 +100,13 @@ organisers inspect a pairing's games through `GET /v1/admin/jobs/{id}`.
  "rounds": [{"name": "Winners round 1", "stage": "winners" | "losers" | "final", "round": 1,
              "pairings": [{"match": 0, "state": "waiting" | "running" | "done" | "bye" | "empty",
                            "a", "b", "a_name", "b_name", "seed_a", "seed_b", "series_id",
-                           "maps_won": [2.5, 0.5] | null, "rounds_won": [19, 11] | null,
+                           "games_won": [2.5, 0.5] | null, "score": [19, 11] | null,
                            "winner": "<team id>" | null,
-                           "decided_by": "maps" | "rounds" | "seed" | null}]}],
+                           "decided_by": "games" | "score" | "seed" | null}]}],
  "ranked_paused_until": "..." | null, "created_at", "locked_at", "started_at", "finished_at", "revealed_at"}
 ```
 
-`a`/`b` are team ids (`null` for a seat not known yet or a bye); `seed_*` are 1-based. `rounds` is empty before
-start. A `bye` pairing has a `winner` and no series; an `empty` one is a slot nobody reached: a losers-bracket
-slot emptied by byes, or a bracket reset the winners-bracket champion made unnecessary by winning the grand
-final.
+`a`/`b` are team ids (`null` for a seat not known yet or a bye); `seed_*` are 1-based. `games_won` counts a
+drawn game as half to each side; `score` is each side's summed game `score`. `rounds` is empty before start.
+A `bye` pairing has a `winner` and no series; an `empty` one is a slot nobody reached: a losers-bracket slot
+emptied by byes, or a bracket reset the winners-bracket champion made unnecessary by winning the grand final.
