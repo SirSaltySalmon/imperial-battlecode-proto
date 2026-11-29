@@ -48,7 +48,7 @@ const SIDES: &[(&str, Side)] = &[
 const KNOWN: &[(&str, &str, Kind)] = &[
     ("ibc-coordinator", "ibc-engine", Kind::Normal),
     ("ibc-replay", "ibc-engine", Kind::Normal),
-    ("ibc-runner", "ibc-abi", Kind::Normal),
+    ("ibc-runner", "ibc-abi", Kind::Dev),
     ("ibc-runner", "ibc-engine", Kind::Normal),
 ];
 
