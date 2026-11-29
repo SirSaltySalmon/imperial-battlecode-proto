@@ -160,7 +160,7 @@ impl<'a> Ladder<'a> {
         assert_eq!(plan.games.len(), GAMES_PER_SERIES as usize);
         let (a, b) = (p.team_a as usize, p.team_b as usize);
         for game in &plan.games {
-            self.map_usage[game.map as usize] += 1;
+            self.map_usage[game.map.unwrap() as usize] += 1;
             let (sa, sb) = (
                 self.skill[game.slot_a as usize],
                 self.skill[game.slot_b as usize],

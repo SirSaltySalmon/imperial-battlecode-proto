@@ -615,10 +615,11 @@ async fn series_need_live_submissions_a_patch_and_a_map_pool() {
             .0,
         StatusCode::OK
     );
-    // The fake result helper agrees with what the queue hands out.
+    // The fake result helper agrees with what the queue hands out, and the job names the pool's map.
     let w = MockWorker::register(&h, "w", false).await;
     let job = w.lease_one(&h).await;
     assert_eq!(fake_result(&job, false).1["ticks"], 100);
+    assert_eq!(job["map"]["sha256"], sha256_hex(b"map"));
 }
 
 #[tokio::test]

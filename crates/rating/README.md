@@ -25,7 +25,9 @@ for p in pairings {
     let plan: SeriesPlan = plan_series(series_id, p, &map_usage, &pair_usage, budget.games_per_series);
     for g in &plan.games {
         // queue a match job: bot_a = g.slot_a's bot, bot_b = g.slot_b's bot, map pool[g.map], seed g.seed
-        map_usage[g.map as usize] += 1;
+        if let Some(m) = g.map {
+            map_usage[m as usize] += 1;
+        }
     }
 }
 
@@ -62,7 +64,7 @@ Types (all `Clone + Debug`, serde with the feature):
 | `GameResult` | `series_id: u64, game_index: u32, team_a, team_b, outcome` |
 | `Pairing` | `team_a, team_b` |
 | `SeriesPlan` | `series_id, team_a, team_b, games: Vec<PlannedGame>` |
-| `PlannedGame` | `index: u32, map: u32, seed: u64, slot_a: TeamId, slot_b: TeamId` |
+| `PlannedGame` | `index: u32, map: Option<u32>, seed: u64, slot_a: TeamId, slot_b: TeamId` |
 
 `TeamState::last_played` and `now` share any monotone unit (seconds or batch number). `recent_opponents` lists
 the opponents of the team's series in the last day, oldest first, one entry per series. `recent_games` is the
@@ -174,7 +176,8 @@ team per day).
   is a different setting), then least-used according to `map_usage` (the caller's running count per pool
   index), ties broken at random from the series id. No repeats within a series unless the series is longer
   than the pool. With no pair history, usage across the pool never differs by more than one game when one
-  planner feeds the counts back.
+  planner feeds the counts back. An empty pool means games played without maps: every game gets
+  `map: None`, so a caller whose games need maps checks for an empty pool itself.
 - **Slots**: the engine already swaps attack and defence at half-time, so one game is side-balanced. Team A/B
   slots still alternate game by game from a coin flip on the series id, against residual slot bias.
 - **Seeds**: `game_seed(series_id, game_index)`, a fixed 64-bit mix, so seeds need not be stored.

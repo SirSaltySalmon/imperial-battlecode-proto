@@ -52,7 +52,8 @@ One row per team with a live submission, computed from the stored ratings on eac
 A ranked series is `IBC_RANKED_GAMES` maps (default 3), each a full first-to-7 match, between both teams'
 live bots at the time it is queued. Each map swaps attack and defence at half-time, and the A/B slot
 alternates map by map from a coin flip on the series id, so an odd count is as fair as an even one. A rematch
-prefers the maps the two teams have not just played against each other.
+prefers the maps the two teams have not just played against each other. Where games are played without maps
+(`IBC_SCENARIOS=none`), a series is the same games, slots alternating the same way, with no map.
 
 The scheduler runs a round every `IBC_RANKED_INTERVAL_SECS` (default 600; 0 turns it off;
 `POST admin/ranked-batch` runs a round by hand), and tops the queue up between rounds whenever the workers
@@ -73,7 +74,8 @@ The ledger keeps one `series` event per rated series, so every rating can be rec
 `{"matches": [...], "next": "<match id>" | null}`, most recent first. `team` is a team id or name, `kind` is
 `ranked`, `unranked` or `tournament`, `limit` 1–500 (default 50). Page with `before=<next>` until `next` is
 null. Each match: `match_id, series_id, index, kind, map, seed, bot_a {team_id, name}, bot_b, state, winner,
-winner_team, outcome, score, ticks, replay_sha256, replay_url, verified, created_at, finished_at`.
+winner_team, outcome, score, ticks, replay_sha256, replay_url, verified, created_at, finished_at`. `map` is
+the map's name, or `null` for a game played without a map (`IBC_SCENARIOS=none`, `docs/JOBS.md`).
 
 `GET matches/{id}` adds `summary` (the runner's `summary.json`, with `teams[i].wasm_sha256` and
 `teams[i].name` removed for every side the caller may not see). Admin also gets `job_id` and `error`.
@@ -96,14 +98,16 @@ Creates an unranked series and answers `201` with the series as the requester se
 - `opponent_team_id`: team id or name. Required.
 - `games`: 1–5 maps, default 1.
 - `maps`: pool map names, played in turn (cycling). Default: the pool, least-used maps first. Maps outside
-  the pool are refused (404).
+  the pool are refused (404). Where games are played without maps (`IBC_SCENARIOS=none`), `maps` is
+  refused (400) and every scrim is played on none.
 - `sides`: the requester's engine slot, `"a"`, `"b"` or `"alternate"` (default).
 - `my_submission_id`: any of the requester's own validated submissions, live or archived. Default: live.
 - `against_series_id`: a series both teams played (any kind). The opponent then plays the submission it
   fielded in that series; the server resolves it and never reveals which one. Without it the opponent is
   always its **current live bot**. Another team's archived versions are reachable in no other way.
 
-Errors: 400 bad body, self-play or `games` out of range; 404 unknown team, map, own submission, or a series
+Errors: 400 bad body, self-play, `games` out of range, or `maps` where games are played without maps; 404
+unknown team, map, own submission, or a series
 the two teams did not both play (it does not say which); 409 `no_live_submission`, `not_validated`; 429
 `quota_exceeded` when `games` does not fit the team's `IBC_UNRANKED_DAILY_GAMES` (default 100) over a rolling
 24 h, with `retry_after` = seconds until enough earlier requests leave the window.

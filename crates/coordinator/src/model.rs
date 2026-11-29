@@ -53,7 +53,9 @@ pub struct JobSpec {
     pub patch: Patch,
     pub bot_a: BotRef,
     pub bot_b: BotRef,
-    pub map: MapRef,
+    /// Absent for a game played without a map (`scenarios = none`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<MapRef>,
     pub seed: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_ticks: Option<u32>,
@@ -67,11 +69,11 @@ pub fn normalize_fuel_mult(m: f64) -> Option<f64> {
 impl JobSpec {
     /// Check hashes and bring multipliers to their canonical value, so equal matches get equal keys.
     pub fn normalize(mut self) -> Result<JobSpec, String> {
-        for (what, sha) in [
-            ("bot_a", &self.bot_a.sha256),
-            ("bot_b", &self.bot_b.sha256),
-            ("map", &self.map.sha256),
-        ] {
+        let map = self.map.as_ref().map(|m| ("map", &m.sha256));
+        for (what, sha) in [("bot_a", &self.bot_a.sha256), ("bot_b", &self.bot_b.sha256)]
+            .into_iter()
+            .chain(map)
+        {
             if !is_sha256(sha) {
                 return Err(format!("{what}.sha256 must be 64 lower-case hex digits"));
             }
@@ -120,7 +122,7 @@ impl JobSpec {
             self.patch.engine,
             self.patch.ruleset_hash,
             self.patch.wasmtime,
-            self.map.sha256,
+            self.map.as_ref().map_or("", |m| m.sha256.as_str()),
             bot(&self.bot_a),
             bot(&self.bot_b),
             self.seed,
@@ -185,9 +187,9 @@ mod tests {
                 language: None,
                 fuel_mult: Some(1.5),
             },
-            map: MapRef {
+            map: Some(MapRef {
                 sha256: "c".repeat(64),
-            },
+            }),
             seed: u64::MAX,
             max_ticks: None,
         }
@@ -202,6 +204,30 @@ mod tests {
             "b".repeat(64)
         );
         assert_eq!(spec().key(), sha256_hex(text.as_bytes()));
+        // The key a job with this spec got before maps became optional.
+        assert_eq!(
+            spec().key(),
+            "5982deec22de3db972de40b752e08f3488ea28c1977553fa2ffc2228e85209ef"
+        );
+    }
+
+    #[test]
+    fn a_job_without_a_map_leaves_the_map_line_empty() {
+        let mapless = JobSpec {
+            map: None,
+            ..spec()
+        };
+        let text = format!(
+            "0.1.0\n00ff\n51.0.0\n\n{}\n\nrust\n{}\n1.5\n\n18446744073709551615\n",
+            "a".repeat(64),
+            "b".repeat(64)
+        );
+        assert_eq!(mapless.key(), sha256_hex(text.as_bytes()));
+        assert_ne!(mapless.key(), spec().key());
+        let json = serde_json::to_value(&mapless).unwrap();
+        assert!(json.get("map").is_none(), "{json}");
+        assert_eq!(serde_json::from_value::<JobSpec>(json).unwrap(), mapless);
+        assert_eq!(mapless.clone().normalize().unwrap(), mapless);
     }
 
     #[test]
@@ -233,7 +259,9 @@ mod tests {
         s.bot_a.language = Some("C++".into());
         assert!(s.clone().normalize().is_err());
         s.bot_a.language = None;
-        s.map.sha256 = "XYZ".into();
+        s.map = Some(MapRef {
+            sha256: "XYZ".into(),
+        });
         assert!(s.normalize().is_err());
     }
 }

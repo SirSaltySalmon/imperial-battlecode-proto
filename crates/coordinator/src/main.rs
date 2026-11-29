@@ -1,7 +1,7 @@
 //! `ibc-coordinator`: flags and environment in, one HTTP server out.
 
 use clap::{CommandFactory, FromArgMatches, Parser};
-use ibc_coordinator::config::Config;
+use ibc_coordinator::config::{Config, Scenarios};
 use ibc_coordinator::App;
 use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
@@ -65,6 +65,10 @@ struct Args {
     /// Maps per ranked series, each a full match
     #[arg(long, env = "IBC_RANKED_GAMES", default_value_t = 3)]
     ranked_games: i64,
+    /// `required`: every game is played on a map of the pool; `none`: games are played without maps.
+    /// Upgrade every worker before switching to `none` (docs/JOBS.md)
+    #[arg(long, env = "IBC_SCENARIOS", value_enum, default_value_t = Scenarios::Required)]
+    scenarios: Scenarios,
     /// Between rounds, top the queue up with ranked series while it holds less than this many seconds
     /// of work for the live workers; 0 = rounds on the interval only
     #[arg(long, env = "IBC_RANKED_BACKLOG_SECS", default_value_t = 120)]
@@ -240,6 +244,7 @@ fn config(args: &Args) -> anyhow::Result<Config> {
         ranked_interval_ms: args.ranked_interval_secs * 1000,
         ranked_series_budget: args.ranked_series_budget,
         ranked_games: args.ranked_games,
+        scenarios: args.scenarios,
         ranked_backlog_ms: (args.ranked_backlog_secs * 1000) as i64,
         ranked_cap_series: i64::from(args.ranked_cap_series),
         ranked_cap_overflow: i64::from(args.ranked_cap_overflow),
@@ -342,5 +347,22 @@ mod tests {
         for flag in ["--registration-token", "--trusted-registration-token"] {
             assert!(config(&args(&[flag, ""])).is_err(), "{flag} \"\"");
         }
+    }
+
+    #[test]
+    fn games_are_played_on_maps_unless_told_otherwise() {
+        assert_eq!(config(&args(&[])).unwrap().scenarios, Scenarios::Required);
+        let none = config(&args(&["--scenarios", "none"])).unwrap();
+        assert_eq!(none.scenarios, Scenarios::None);
+        let bad = command(|_| Some(OsString::new())).try_get_matches_from([
+            "ibc-coordinator",
+            "--data",
+            "d",
+            "--admin-token",
+            "a",
+            "--scenarios",
+            "maps",
+        ]);
+        assert!(bad.is_err());
     }
 }

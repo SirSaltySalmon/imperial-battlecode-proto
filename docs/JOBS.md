@@ -2,7 +2,8 @@
 
 Two layers. A **worker** leases match jobs from the **coordinator** over HTTPS (part B) and executes them
 by feeding a local `ibc run-batch --jsonl` process (part A). A match is a pure function of
-`(patch, map, bot A, bot B, seed)`, so any two honest workers produce byte-identical replays.
+`(patch, map, bot A, bot B, seed)` (no map for a game played without one), so any two honest workers
+produce byte-identical replays.
 
 Accounts, sessions, teams of users and the credentials team routes accept are in
 [`docs/api/auth.md`](api/auth.md).
@@ -20,7 +21,7 @@ buffered, so a feeder gets back-pressure; the process may be kept alive and fed 
 |---|---|---|
 | `id` | any JSON value | echoed unchanged in every event of the job |
 | `bot_a`, `bot_b` | string | path of a `.wasm` file (team A, team B). Directories are not built in this mode |
-| `map` | string | path of a `.ibcmap` file |
+| `map` | string, optional | path of a `.ibcmap` file. A worker leaves it out for a job without a map (part B); a runner that needs one fails such a line |
 | `seed` | u64 | |
 | `out_dir` | string | created if missing; receives `replay.ibcr`, `summary.json`, `team-a.log`, `team-b.log` |
 | `language_a`, `language_b` | string, optional | the bot's language, which picks its `[[language]]` row of the ruleset (fuel and memory multipliers). Default: what the module says (`ibc.language` or `producers` section), else `default` |
@@ -95,7 +96,7 @@ Job = {
   "patch": {"engine": "0.1.0", "ruleset_hash": "<16 hex>", "wasmtime": "51.0.0"},
   "bot_a": {"sha256": "...", "language": "rust"},   // language optional; "fuel_mult" optional override
   "bot_b": {"sha256": "...", "language": "cpp"},
-  "map": {"sha256": "..."},
+  "map": {"sha256": "..."},    // absent for a game played without one ("Matches without a map")
   "seed": 12345,
   "max_ticks": 3000,           // optional
   "runner_blobs": {"linux-x86_64": "<sha256>"}   // 1.1, optional, see "Runner blobs"
@@ -134,9 +135,9 @@ workers, so an idle fleet keeps playing; a per-team series cap bounds how much.
 1. `patch` must equal the worker's own `ibc version --json` (`engine`, `ruleset_hash`, `wasmtime`), or a
    side-by-side runner's. If not: `release` with `reason: "patch mismatch"`. Never run a job on a different
    patch.
-2. Fetch `bot_a`, `bot_b` and `map` with `GET /v1/blobs/{sha256}` (cache by hash; verify the hash of what
-   was received). A 404 is `fail` with `retryable: false`; a 403 (the lease is no longer held) is `fail`
-   with `retryable: true`.
+2. Fetch `bot_a`, `bot_b` and `map` (if the job has one) with `GET /v1/blobs/{sha256}` (cache by hash;
+   verify the hash of what was received). A 404 is `fail` with `retryable: false`; a 403 (the lease is no
+   longer held) is `fail` with `retryable: true`.
 3. Run it (`run-batch --jsonl`, mapping `language` to `language_a/b` and `fuel_mult`, when present, to
    `fuel_mult_a/b`), sending `heartbeat` six times per
    lease: every `lease_secs / 6` (30 s for 180 s). A worker that got no `lease_secs` assumes 180 s.
@@ -172,13 +173,31 @@ workers, so an idle fleet keeps playing; a per-team series cap bounds how much.
 - **Idempotency key** of a match job: `sha256(engine "\n" ruleset_hash "\n" wasmtime "\n" map.sha256 "\n"
   bot_a.sha256 "\n" bot_a.fuel_mult "\n" bot_a.language "\n" bot_b.sha256 "\n" bot_b.fuel_mult "\n"
   bot_b.language "\n" seed "\n" max_ticks-or-empty)`, numbers in shortest decimal form, an absent field
-  empty. Submitting a job whose key already exists returns the existing job (and
-  its result if done) instead of queueing a second one. Team order matters: A-vs-B and B-vs-A are different.
+  empty (so a job without a map has an empty `map.sha256` line). Submitting a job whose key already exists
+  returns the existing job (and its result if done) instead of queueing a second one. Team order matters:
+  A-vs-B and B-vs-A are different.
 - **Priority classes**: `tournament` (0) > `ranked` (1) > `unranked` (2) > `bench` (3). `lease` hands out
   the lowest class number first, oldest job first within a class. No pre-emption of running jobs.
 - **Aging**: a queued job is promoted one class for every **10 min** (suggested) it has waited, but never
   into `tournament`: tournament jobs always go first, while ranked, unranked and bench cannot starve one
   another behind a permanently busy higher class.
+
+### Matches without a map
+
+`map` is optional, so a fork can run games that are played without maps. The coordinator's `scenarios`
+setting (`--scenarios`, `IBC_SCENARIOS`) says which:
+
+- `required` (default, the shooter): every series takes its maps from the pool, 409 `no_maps` while it is
+  empty, and `POST /v1/admin/jobs` needs a `map`.
+- `none`: ranked series, placement series, organiser series and scrims are planned without looking at the
+  pool and their jobs carry no `map`; a scrim that names `maps` is a 400; `POST /v1/admin/jobs` takes a job
+  without one. Matches show `"map": null` (`docs/api/league.md`). Map uploads and `GET /v1/maps` still
+  work, and tournaments still play the maps they name.
+
+**Rolling deploys.** A worker older than the optional `map` cannot parse a job without one: it fails it with
+`retryable: true`, so the job uses up its attempts and is dead-lettered. Upgrade every worker before a
+coordinator is switched to `none`. The same happens to a job without a map on a runner that needs one (the
+shooter's `ibc` answers `invalid job`), so the patch's runner must be the mapless game's.
 
 ### Runner blobs (1.1, optional)
 

@@ -548,9 +548,9 @@ fn queue_pairing(
             patch: patch.clone(),
             bot_a: first.clone(),
             bot_b: second.clone(),
-            map: MapRef {
+            map: Some(MapRef {
                 sha256: map_sha.clone(),
-            },
+            }),
             seed,
             max_ticks: None,
         }

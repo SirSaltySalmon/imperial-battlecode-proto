@@ -97,7 +97,11 @@ fn process(
     // A match job this worker cannot parse may be a newer dialect: let another worker try.
     let spec: MatchSpec = serde_json::from_value(raw.clone())
         .map_err(|e| fail(format!("malformed match job: {e}"), true))?;
-    for sha in [&spec.bot_a.sha256, &spec.bot_b.sha256, &spec.map.sha256] {
+    let map_sha = spec.map.as_ref().map(|m| &m.sha256);
+    for sha in [&spec.bot_a.sha256, &spec.bot_b.sha256]
+        .into_iter()
+        .chain(map_sha)
+    {
         if !crate::is_sha256(sha) {
             return Err(fail(
                 format!("malformed match job: {sha:?} is not a sha256"),
@@ -111,14 +115,37 @@ fn process(
         .ok_or_else(|| Stop::Release("patch mismatch".into()))?;
     let bot_a = fetch(ctx, active, &spec.bot_a.sha256, until)?;
     let bot_b = fetch(ctx, active, &spec.bot_b.sha256, until)?;
-    let map = fetch(ctx, active, &spec.map.sha256, until)?;
+    let map = map_sha
+        .map(|sha| fetch(ctx, active, sha, until))
+        .transpose()?;
+    let job = batch_line(
+        &spec,
+        seq,
+        [bot_a.path(), bot_b.path()],
+        map.as_ref().map(Pinned::path),
+        dir,
+    );
+    let event = run(ctx, active, &runner, &job, seq)?;
+    collect(dir, &event)
+}
 
+/// The `ibc run-batch --jsonl` line of a match (docs/JOBS.md, part A). A job without a map has no `map`.
+fn batch_line(
+    spec: &MatchSpec,
+    seq: u64,
+    bots: [&Path; 2],
+    map: Option<&Path>,
+    out_dir: &Path,
+) -> Value {
     let path = |p: &Path| p.to_string_lossy().into_owned();
     let mut job = json!({
         "id": seq,
-        "bot_a": path(bot_a.path()), "bot_b": path(bot_b.path()), "map": path(map.path()),
-        "seed": spec.seed, "out_dir": path(dir),
+        "bot_a": path(bots[0]), "bot_b": path(bots[1]),
+        "seed": spec.seed, "out_dir": path(out_dir),
     });
+    if let Some(map) = map {
+        job["map"] = json!(path(map));
+    }
     for (bot, side) in [(&spec.bot_a, "a"), (&spec.bot_b, "b")] {
         if let Some(l) = &bot.language {
             job[format!("language_{side}")] = json!(l);
@@ -130,8 +157,7 @@ fn process(
     if let Some(t) = spec.max_ticks {
         job["max_ticks"] = json!(t);
     }
-    let event = run(ctx, active, &runner, &job, seq)?;
-    collect(dir, &event)
+    job
 }
 
 /// The runner for the job's patch: the primary one, a side-by-side one, or (opt-in) one fetched as a blob.
@@ -495,6 +521,31 @@ fn report_release(ctx: &Ctx, active: &Active, reason: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_without_a_map_gives_a_run_batch_line_without_one() {
+        let mut raw = json!({
+            "patch": {"engine": "0.1.0", "ruleset_hash": "00", "wasmtime": "51.0.0"},
+            "bot_a": {"sha256": "a", "language": "rust"}, "bot_b": {"sha256": "b", "fuel_mult": 1.5},
+            "seed": 9, "max_ticks": 100,
+        });
+        let line = |raw: &Value, map: Option<&Path>| {
+            let spec: MatchSpec = serde_json::from_value(raw.clone()).unwrap();
+            let bots = [Path::new("a.wasm"), Path::new("b.wasm")];
+            batch_line(&spec, 4, bots, map, Path::new("out"))
+        };
+        let expected = json!({
+            "id": 4, "bot_a": "a.wasm", "bot_b": "b.wasm", "seed": 9, "out_dir": "out",
+            "language_a": "rust", "fuel_mult_b": 1.5, "max_ticks": 100,
+        });
+        assert_eq!(line(&raw, None), expected);
+        raw["map"] = json!({"sha256": "m"});
+        let mut with_map = expected;
+        with_map["map"] = json!("m.ibcmap");
+        assert_eq!(line(&raw, Some(Path::new("m.ibcmap"))), with_map);
+    }
+
     #[test]
     fn classifies_runner_errors() {
         use super::runner_error_is_environmental as env;

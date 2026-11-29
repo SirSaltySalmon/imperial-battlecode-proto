@@ -107,7 +107,8 @@ export interface Match {
   series_id: string;
   index: number;
   kind: string;
-  map: string;
+  /** `null` for a game played without a map. */
+  map: string | null;
   seed: number;
   bot_a: MatchTeam;
   bot_b: MatchTeam;
