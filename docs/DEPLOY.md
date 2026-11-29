@@ -65,33 +65,36 @@ Workers on the same box register with the trusted token (`deploy/README.md`); re
 
 ### A demo on one free VM
 
-The Compose stack with a Cloudflare named tunnel in front (`deploy/docker-compose.demo.yml`), on a free
-Oracle Cloud VM (Always Free Ampere A1: 2 ARM cores, 12 GB). The tunnel makes the outbound connection, so the
-VM needs no open port, no TLS proxy and no certificate. Not yet run on ARM or on a VM; the images build from
+The Compose stack with Caddy in front (`deploy/docker-compose.demo.yml`), on a free Oracle Cloud VM (Always
+Free Ampere A1: 2 ARM cores, 12 GB), with no domain of your own: `<ip-with-dashes>.sslip.io` resolves to the
+VM's IP and Caddy gets it a Let's Encrypt certificate. Not yet run on ARM or on a VM; the images build from
 multi-arch bases and the release workflow cross-builds `aarch64`, but nothing has played a match there.
 
 1. **The VM.** In the Oracle console, create a compute instance: shape `VM.Standard.A1.Flex` with 2 OCPUs
-   and 12 GB, image Ubuntu 24.04, your SSH public key. Leave the security list alone: nothing comes in.
-2. **The tunnel.** In the Cloudflare dashboard, give the tunnel a public hostname (say `ibc.example.org`)
-   with service `HTTP`, URL `coordinator:8080`. Copy the tunnel's token from its install command.
-3. **The stack**, over SSH on the VM:
+   and 12 GB, image Ubuntu 24.04, your SSH public key, a public IPv4 address. In its subnet's security list,
+   add ingress rules for TCP 80 and 443 from `0.0.0.0/0`.
+2. **The stack**, over SSH on the VM. Oracle's Ubuntu images also block those ports in the VM's own
+   firewall, hence the `iptables` lines:
 
    ```sh
+   sudo iptables -I INPUT 6 -p tcp -m multiport --dports 80,443 -m state --state NEW -j ACCEPT
+   sudo netfilter-persistent save
    curl -fsSL https://get.docker.com | sudo sh
    git clone -b vercel-deployer https://github.com/SirSaltySalmon/imperial-battlecode-proto ibc && cd ibc
-   cp deploy/demo.env.example deploy/.env && nano deploy/.env    # tokens, TUNNEL_TOKEN, IBC_PUBLIC_URL
+   cp deploy/demo.env.example deploy/.env && nano deploy/.env    # tokens, IBC_SITE_HOST, IBC_PUBLIC_URL
    sudo docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.demo.yml up -d --build
    ```
 
    The first build compiles everything and takes a while on two cores; later ones reuse the cache.
-   `https://ibc.example.org/healthz` answers `ok` once the coordinator is up.
-4. **The teams**, from a checkout of the same commit on your own machine:
-   `IBC_ADMIN_TOKEN=<from deploy/.env> tools/seed_demo.sh https://ibc.example.org`. It loads the patch, the
+   `https://<IBC_SITE_HOST>/healthz` answers once the coordinator is up.
+3. **The teams**, from a checkout of the same commit on your own machine:
+   `IBC_ADMIN_TOKEN=<from deploy/.env> tools/seed_demo.sh https://<IBC_SITE_HOST>`. It loads the patch, the
    maps and the nine reference bots as teams, as `tools/webstack_full.sh` does locally. Then sign up with the
    `IBC_ADMIN_EMAILS` address before you share the link.
 
-The coordinator serves the web app and the viewer itself, so the tunnel's address is the whole site; Vercel
-in front (below) is optional. To start over, `docker compose ... down -v` deletes the data volume.
+The coordinator serves the web app and the viewer itself, so `https://<IBC_SITE_HOST>` is the whole site;
+Vercel in front (below) only adds a nicer address. To start over, `docker compose ... down -v` deletes the
+data volume (and the certificate, which Caddy fetches again).
 
 ### The sites on Vercel, the coordinator elsewhere
 
@@ -99,9 +102,10 @@ Vercel serves files and short-lived functions, so it cannot run the coordinator 
 two sites in front of a coordinator that runs somewhere else: `vercel.json` builds them with
 `tools/vercel_build.sh` (web app at `/`, viewer at `/viewer/`) and rewrites `/v1/...` to the coordinator, so
 the browser still sees one origin and the session cookie works. Set the first rewrite's `destination` to the
-coordinator's public address before deploying; a Cloudflare quick tunnel
-(`cloudflared tunnel --url http://127.0.0.1:<port>`) gets a new hostname at every start. Start the coordinator
-with `IBC_TRUST_PROXY=true` behind a tunnel or proxy, or every visitor shares one rate limit bucket.
+coordinator's public HTTPS address before deploying (the VM above: `https://<IBC_SITE_HOST>`), and the
+coordinator's `IBC_PUBLIC_URL` to the Vercel address. Everyone who comes through Vercel reaches the
+coordinator from Vercel's addresses, so they share the anonymous rate limit (`IBC_PUBLIC_PER_MINUTE`, raised
+by the demo settings).
 
 ### Configuration
 
