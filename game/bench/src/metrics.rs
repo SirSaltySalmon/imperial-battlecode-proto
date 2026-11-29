@@ -29,16 +29,9 @@ pub struct RoundDetail {
     pub spent: [i64; 2],
     /// Per side: weapon id in hand of every unit when the action phase starts.
     pub loadout: [Vec<i32>; 2],
-    /// The attacking team (`TEAM_A` or `TEAM_B`). Only meaningful from `DETAIL_VERSION` 1 on.
-    #[serde(default)]
+    /// The attacking team (`TEAM_A` or `TEAM_B`).
     pub attack_team: i32,
 }
-
-/// What a `Detail` records. 0: up to the kill distance; 1: per-weapon kill and damage attribution
-/// (`KillRec`'s weapon, carrier, teams and victim armour; `Detail`'s rewards, armour classes and
-/// `damage_by_carried`; `RoundDetail::attack_team`). Older details load with version 0 and the newer
-/// fields at their defaults, which nothing may read.
-pub const DETAIL_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KillRec {
@@ -48,18 +41,13 @@ pub struct KillRec {
     /// Action tick of the round.
     pub tick: i32,
     /// Weapon id the kill was made with (the engine's `EVENT_KILL` value), -1 for an ability.
-    #[serde(default)]
     pub weapon: i32,
     /// Weapon the killer carried when the action phase started (see `RoundDetail::loadout`), -1 unknown.
-    #[serde(default)]
     pub carried: i32,
     /// Killer's and victim's teams.
-    #[serde(default)]
     pub team: i32,
-    #[serde(default)]
     pub victim_team: i32,
     /// The victim's armour points when the action phase started.
-    #[serde(default)]
     pub victim_armor: i32,
 }
 
@@ -78,20 +66,13 @@ pub struct Detail {
     pub shots_by_weapon: Vec<i64>,
     /// Weapon names of the ruleset the game was played on, by id.
     pub weapon_names: Vec<String>,
-    /// `DETAIL_VERSION` of the collector that wrote this; 0 for details older than the field.
-    #[serde(default)]
-    pub version: u32,
     /// Kill reward by weapon id, and the reward for a kill without a weapon, of the game's ruleset.
-    #[serde(default)]
     pub kill_rewards: Vec<i64>,
-    #[serde(default)]
     pub ability_kill_reward: i64,
     /// Armour items of the ruleset: armour points and name (see `armor_class`).
-    #[serde(default)]
     pub armor_classes: Vec<(i32, String)>,
     /// Damage dealt to enemies by weapon carried at action start (index = weapon id), per side
     /// (attackers, defenders). Abilities included: it is what the carriers did.
-    #[serde(default)]
     pub damage_by_carried: Vec<[i64; 2]>,
 }
 
@@ -267,7 +248,6 @@ impl Collector {
         let d = &mut self.detail;
         d.weapon_names = rules.weapon_names.clone();
         d.shots_by_weapon = vec![0; rules.weapons.len()];
-        d.version = DETAIL_VERSION;
         d.kill_rewards = rules.weapons.iter().map(|x| x.kill_reward as i64).collect();
         d.ability_kill_reward = rules.flow.ability_kill_reward as i64;
         d.armor_classes = rules

@@ -20,8 +20,8 @@ const MAX_BODY_BYTES: u64 = 256 << 20;
 #[derive(Debug)]
 pub struct CliError {
     pub exit: i32,
-    /// The server's `error` code, or a local one: `usage`, `auth_required`, `network`, `endpoint_missing`,
-    /// `bad_response`, `error`.
+    /// The server's `error` code, `http_<status>` for an answer without one, or a local one: `usage`,
+    /// `auth_required`, `network`, `bad_response`, `error`.
     pub code: String,
     pub message: String,
     pub status: Option<u16>,
@@ -188,8 +188,8 @@ impl Client {
         };
         match result {
             Ok(resp) if (200..300).contains(&resp.status()) => Ok(resp),
-            Ok(resp) => Err(status_error(path, resp.status(), resp)),
-            Err(ureq::Error::Status(code, resp)) => Err(status_error(path, code, resp)),
+            Ok(resp) => Err(status_error(resp.status(), resp)),
+            Err(ureq::Error::Status(code, resp)) => Err(status_error(code, resp)),
             Err(ureq::Error::Transport(t)) => Err(CliError::new(
                 EXIT_ERROR,
                 "network",
@@ -236,7 +236,7 @@ fn retry_after_header(resp: &ureq::Response) -> Option<u64> {
 }
 
 /// Turn a non-2xx answer into an error: the server's `{error, message, retry_after}` when it sent one.
-fn status_error(path: &str, status: u16, resp: ureq::Response) -> CliError {
+fn status_error(status: u16, resp: ureq::Response) -> CliError {
     let header_wait = retry_after_header(&resp);
     let text = bytes_of(resp)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
@@ -248,17 +248,9 @@ fn status_error(path: &str, status: u16, resp: ureq::Response) -> CliError {
             .and_then(Value::as_str)
             .map(str::to_string)
     };
-    let (code, message) = match (field("error"), status) {
-        (Some(code), _) => (code, field("message").unwrap_or_default()),
-        // A 404 without the API's error body is the router saying the endpoint does not exist.
-        (None, 404) => (
-            "endpoint_missing".to_string(),
-            format!(
-                "the server has no endpoint /v1/{} (an older coordinator?)",
-                path_only(path)
-            ),
-        ),
-        (None, _) => (format!("http_{status}"), truncate(text.trim(), 300)),
+    let (code, message) = match field("error") {
+        Some(code) => (code, field("message").unwrap_or_default()),
+        None => (format!("http_{status}"), truncate(text.trim(), 300)),
     };
     let body_wait = body
         .as_ref()
@@ -277,10 +269,6 @@ fn status_error(path: &str, status: u16, resp: ureq::Response) -> CliError {
         status: Some(status),
         retry_after: header_wait.or(body_wait),
     }
-}
-
-fn path_only(path: &str) -> &str {
-    path.split('?').next().unwrap_or(path)
 }
 
 fn truncate(s: &str, max: usize) -> String {

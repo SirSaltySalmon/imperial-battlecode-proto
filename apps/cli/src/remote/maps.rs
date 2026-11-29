@@ -33,8 +33,6 @@ pub fn pull(opts: &Opts, dir: &Path, all: bool) -> CliResult<()> {
         let name = m.get("name").and_then(Value::as_str).unwrap_or("");
         let row = match pull_one(&client, dir, name, m.get("sha256").and_then(Value::as_str)) {
             Ok(row) => row,
-            // No map can be fetched from a server without the endpoint: say so once.
-            Err(e) if e.code == "endpoint_missing" => return Err(e),
             Err(e) => {
                 json!({"name": name, "status": "failed", "error": e.code, "message": e.message})
             }

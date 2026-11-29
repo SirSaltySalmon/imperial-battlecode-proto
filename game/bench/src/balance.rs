@@ -98,8 +98,7 @@ pub struct BalanceReport {
     pub loadouts: BTreeMap<String, BTreeMap<String, f64>>,
     pub attack_matrix: Vec<MatchupRow>,
     pub fuel: Vec<FuelRow>,
-    /// What the per-weapon metrics (`weapon.*`) cover. Absent from reports older than schema 2.
-    #[serde(default)]
+    /// What the per-weapon metrics (`weapon.*`) cover.
     pub per_weapon: PerWeapon,
     pub degenerate: Degenerate,
     pub warnings: Vec<String>,
@@ -287,10 +286,9 @@ fn core_metrics(m: &mut Metrics, maps: &[String]) {
         (total(g, |t| t.damage), g.rounds.len() as f64)
     });
     m.add("plant_rate", true, |g| {
-        let known = || g.rounds.iter().filter_map(|r| r.planted);
         (
-            known().filter(|&p| p).count() as f64,
-            known().count() as f64,
+            g.rounds.iter().filter(|r| r.planted).count() as f64,
+            g.rounds.len() as f64,
         )
     });
 }
@@ -375,7 +373,7 @@ fn detail_metrics(m: &mut Metrics) {
 /// Kills by a unit, from the engine summary: friendly kills in, the detonation blast (no killer) out, as in
 /// the engine's own stats.
 fn unit_kills(g: &GameResult) -> impl Iterator<Item = &Kill> {
-    g.kills.iter().flatten().filter(|k| k.killer >= 0)
+    g.kills.iter().filter(|k| k.killer >= 0)
 }
 
 /// Weapon names by id of the rules a game was played on: its details carry them; without details, this
@@ -600,46 +598,13 @@ fn degenerate(games: &[&GameResult]) -> Degenerate {
     d
 }
 
-/// Games that lack what some metrics are computed from: per-tick details, or the summary's plants and kills.
+/// Games that lack what some metrics are computed from: per-tick details.
 fn coverage_warnings(ok: &[&GameResult]) -> Vec<String> {
     let mut out = Vec::new();
     let without_detail = ok.iter().filter(|g| g.detail.is_none()).count();
     if without_detail > 0 {
         out.push(format!(
             "{without_detail} game(s) carry no per-tick details; detail metrics use the rest"
-        ));
-    }
-    let without_stats = ok
-        .iter()
-        .filter(|g| g.kills.is_none() || g.rounds.iter().any(|r| r.planted.is_none()))
-        .count();
-    if without_stats > 0 {
-        out.push(format!(
-            "{without_stats} game(s) have no plants or kills in their summary (played by an older `ibc` or \
-             read from an older games.jsonl); plant and kill-by-weapon metrics use the rest"
-        ));
-    }
-    let unattributed = ok
-        .iter()
-        .filter(|g| {
-            g.detail
-                .as_ref()
-                .is_some_and(|d| d.version < crate::metrics::DETAIL_VERSION)
-        })
-        .count();
-    if unattributed > 0 {
-        out.push(format!(
-            "{unattributed} game(s) have details from an older ibc-bench without per-weapon attribution; the \
-             per-weapon section (kill index, damage, kill reward, distance by weapon) uses the rest{}",
-            if ok.iter().all(|g| {
-                g.detail
-                    .as_ref()
-                    .is_none_or(|d| d.version < crate::metrics::DETAIL_VERSION)
-            }) {
-                ", so it is unavailable: re-run the league"
-            } else {
-                ""
-            }
         ));
     }
     out

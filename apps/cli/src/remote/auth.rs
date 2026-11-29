@@ -140,21 +140,20 @@ pub fn whoami(opts: &Opts) -> CliResult<()> {
     Ok(())
 }
 
-/// `{server, token_kind, user, team}`, from `GET me` (user tokens) or `GET team` (team tokens, or a server
-/// without `me`). `team` always has `id` and `name`.
+/// `{server, token_kind, user, team}`, from `GET me` (user tokens) or `GET team` (team tokens). `team`
+/// always has `id` and `name`.
 pub fn whoami_value(client: &Client) -> CliResult<Value> {
     let token = client.require_token()?;
     let kind = TokenKind::of(token);
     let (user, team) = match kind {
         TokenKind::Team => (Value::Null, client.get_json("team")?),
-        _ => match client.get_json("me") {
-            Ok(me) => (
+        _ => {
+            let me = client.get_json("me")?;
+            (
                 me.get("user").cloned().unwrap_or(Value::Null),
                 me.get("team").cloned().unwrap_or(Value::Null),
-            ),
-            Err(e) if e.code == "endpoint_missing" => (Value::Null, client.get_json("team")?),
-            Err(e) => return Err(e),
-        },
+            )
+        }
     };
     Ok(
         json!({"server": client.server, "token_kind": kind.name(), "user": user, "team": normalize_team(team)}),

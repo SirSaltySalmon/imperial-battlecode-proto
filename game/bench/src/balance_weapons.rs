@@ -9,11 +9,11 @@
 //! start. Kill distance is the other attribution: kills made *with* the weapon. A unit holding no weapon
 //! at all at action start is left out of both sides of the index.
 //!
-//! Only details from `DETAIL_VERSION` 1 on carry the attribution; older games are left out of these
-//! metrics, and when none has it the section is marked unavailable.
+//! The attribution comes from the per-tick details: games without them are left out of these metrics, and
+//! when none has them the section is marked unavailable.
 
 use crate::balance::{band_of, weapon_name, Metrics, BANDS};
-use crate::metrics::{Detail, KillRec, DETAIL_VERSION};
+use crate::metrics::{Detail, KillRec};
 use crate::model::GameResult;
 use ibc_abi::{TEAM_A, TEAM_B, TILE};
 use serde::{Deserialize, Serialize};
@@ -23,8 +23,7 @@ pub const SIDES: [&str; 2] = ["attack", "defend"];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PerWeapon {
-    /// Games whose details carry per-weapon attribution. 0: the per-weapon metrics are unavailable
-    /// (details recorded by an older `ibc-bench`).
+    /// Games with per-tick details, which carry the attribution. 0: the per-weapon metrics are unavailable.
     pub games: u64,
     /// Weapons carried or killed with, by weapon id.
     pub weapons: Vec<String>,
@@ -35,7 +34,7 @@ pub struct PerWeapon {
 }
 
 fn attributed(g: &GameResult) -> Option<&Detail> {
-    g.detail.as_ref().filter(|d| d.version >= DETAIL_VERSION)
+    g.detail.as_ref()
 }
 
 fn id_of(d: &Detail, name: &str) -> Option<i32> {

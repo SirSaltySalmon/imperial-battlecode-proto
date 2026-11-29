@@ -126,12 +126,8 @@ pub fn lookup(rows: &[LanguageRules], language: &str) -> LanguageRules {
         .unwrap_or_else(LanguageRules::unit)
 }
 
-/// Adds the rows to a rules hash. No rows add nothing, so rules written before the table existed (old
-/// replays) keep their hash.
+/// Adds the rows to a rules hash.
 pub fn hash(rows: &[LanguageRules], h: &mut Fnv) {
-    if rows.is_empty() {
-        return;
-    }
     h.u64(rows.len() as u64);
     for r in rows {
         h.bytes(r.name.as_bytes());
@@ -198,11 +194,19 @@ mod tests {
     }
 
     #[test]
-    fn no_rows_hash_to_nothing() {
-        let (mut a, b) = (Fnv::new(), Fnv::new());
-        hash(&[], &mut a);
-        assert_eq!(a.finish(), b.finish());
-        hash(&[LanguageRules::unit()], &mut a);
-        assert_ne!(a.finish(), b.finish());
+    fn every_table_hashes_apart() {
+        let of = |rows: &[LanguageRules]| {
+            let mut h = Fnv::new();
+            hash(rows, &mut h);
+            h.finish()
+        };
+        let mut x2 = LanguageRules::unit();
+        x2.fuel_milli = 2000;
+        let tables = [vec![], vec![LanguageRules::unit()], vec![x2]];
+        for (i, a) in tables.iter().enumerate() {
+            for b in &tables[i + 1..] {
+                assert_ne!(of(a), of(b), "{a:?} and {b:?}");
+            }
+        }
     }
 }

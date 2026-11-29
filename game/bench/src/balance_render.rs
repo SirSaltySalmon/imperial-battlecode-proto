@@ -237,9 +237,7 @@ fn columns(prefix: &str, names: &[String]) -> Vec<(String, String)> {
 fn render_weapons(r: &BalanceReport) -> String {
     let p = &r.per_weapon;
     if p.games == 0 {
-        return "\n## Weapons per carrier-round\n\nUnavailable: no game carries per-weapon attribution (details \
-                recorded by an older ibc-bench). Re-run the league.\n"
-            .into();
+        return "\n## Weapons per carrier-round\n\nUnavailable: no game carries per-tick details.\n".into();
     }
     let mut s = format!(
         "\n## Weapons per carrier-round\n\nA carrier-round is a unit holding the weapon when the action phase \

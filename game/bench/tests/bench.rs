@@ -55,7 +55,7 @@ fn fake(id: usize, map: &str, seed: u64, a_rounds: i32, b_rounds: i32) -> GameRe
         reason: 1,
         attackers: 0,
         ticks: id as i32,
-        planted: Some(false),
+        planted: false,
     }];
     r
 }
@@ -435,19 +435,18 @@ fn details_agree_with_the_engine_summary() {
             "{label}"
         );
         // What the summary carries agrees with what re-simulation would see.
-        let kills = g.kills.as_ref().expect("the summary lists kills");
-        let unit_kills: Vec<_> = kills.iter().filter(|k| k.killer >= 0).collect();
+        let unit_kills: Vec<_> = g.kills.iter().filter(|k| k.killer >= 0).collect();
         assert_eq!(unit_kills.len(), d.kills.len(), "summary kills, {label}");
         for (s, k) in unit_kills.iter().zip(&d.kills) {
             assert_eq!(s.round, k.round, "{label}");
         }
-        let planted = g.rounds.iter().filter(|r| r.planted == Some(true)).count() as i64;
+        let planted = g.rounds.iter().filter(|r| r.planted).count() as i64;
         assert_eq!(
             planted,
             g.totals[0].plants + g.totals[1].plants,
             "plants, {label}"
         );
-        assert!(g.digest.as_ref().is_some_and(|d| d.len() == 16), "{label}");
+        assert_eq!(g.digest.len(), 16, "{label}");
         for (r, log) in d.rounds.iter().zip(&g.rounds) {
             assert_eq!(r.round, log.round);
             assert!(r.loadout[0].len() == r.loadout[1].len() && !r.loadout[0].is_empty());
@@ -539,34 +538,15 @@ fn kill_index_accounts_for_every_kill_and_old_details_still_load() {
     let md = balance::render_markdown(&report);
     assert!(md.contains("## Weapons per carrier-round") && md.contains("### Kill index by bot"));
 
-    // A games.jsonl line written before the attribution existed: the new fields are absent.
-    let mut line: Value = serde_json::to_value(&games[0]).unwrap();
-    let detail = line["detail"].as_object_mut().unwrap();
-    for field in [
-        "version",
-        "kill_rewards",
-        "ability_kill_reward",
-        "armor_classes",
-        "damage_by_carried",
-    ] {
-        detail.remove(field);
-    }
-    for k in detail["kills"].as_array_mut().unwrap() {
-        for field in ["weapon", "carried", "team", "victim_team", "victim_armor"] {
-            k.as_object_mut().unwrap().remove(field);
-        }
-    }
-    let old: GameResult = serde_json::from_value(line).expect("old details load");
-    assert_eq!(old.detail.as_ref().unwrap().version, 0);
-    games
-        .iter_mut()
-        .for_each(|g| g.detail.as_mut().unwrap().version = 0);
-    games[0] = old;
+    // Without per-tick details there is no attribution, and the section says so.
+    games.iter_mut().for_each(|g| g.detail = None);
     let report = balance::build(&games, Vec::new());
     assert_eq!(report.per_weapon.games, 0);
     assert!(!report.metrics.keys().any(|k| k.starts_with("weapon.")));
-    assert!(report.metrics.contains_key("kill_distance_tiles.mean"));
-    assert!(report.warnings.iter().any(|w| w.contains("unavailable")));
+    assert!(report
+        .warnings
+        .iter()
+        .any(|w| w.contains("carry no per-tick details")));
     assert!(balance::render_markdown(&report).contains("Unavailable"));
 }
 

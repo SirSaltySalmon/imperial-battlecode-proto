@@ -1,5 +1,5 @@
 //! The platform commands of `ibc` against an in-process mock server: device login, token login, 429
-//! handling, endpoint fallbacks, exit codes and the `--json` shapes agents rely on.
+//! handling, exit codes and the `--json` shapes agents rely on.
 
 mod mock;
 
@@ -445,23 +445,6 @@ fn replay_download_saves_and_reads_the_replay() {
     let out = ibc(&cfg, &["replay", "download", "../x", "--server", &mock.url]);
     assert_eq!(code(&out), 2);
     assert_eq!(mock.requests().len(), before);
-}
-
-#[test]
-fn maps_pull_stops_once_on_a_server_without_map_text() {
-    let mock = Mock::start(|r| match r.path() {
-        "/v1/maps" => Response::json(
-            200,
-            json!({"maps": [{"name": "a", "sha256": sha("A"), "in_pool": true},
-                            {"name": "b", "sha256": sha("B"), "in_pool": true}]}),
-        ),
-        _ => Response::bytes(404, b""),
-    });
-    let cfg = scratch("maps-old");
-    let out = ibc(&cfg, &["maps", "pull", "--server", &mock.url, "--json"]);
-    assert_eq!(code(&out), 1);
-    assert_eq!(stdout_json(&out)["error"], "endpoint_missing");
-    assert_eq!(mock.requests().len(), 2);
 }
 
 #[test]
