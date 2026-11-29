@@ -108,11 +108,7 @@ body = varint tick_count, then per tick:
 ```
 
 Records of tick `t` were made by bots looking at frame `t` (the state before the step), so the viewer shows
-them with that frame. Formats 1 and 2 are not read: their events were the shooter's actions and memory writes
-in a layout of their own, and format 1 has one combined hash per tick, which cannot be split. Re-run the
-match. The viewer reads the header line of every format to pick the engine build the replay names, so an older
-replay still opens if the deployment ships that engine version's build; the format changed without an engine
-version change, so a format-2 replay of the current engine version does not.
+them with that frame. Readers accept format 3 only.
 
 ## Commands
 
@@ -130,8 +126,7 @@ the shooter's memory writes `[tick, unit, scope, off, "hex bytes"]`).
 ## Match summary (`summary.json`)
 
 Written next to the replay by `ibc run`, `ibc run-batch` and the worker (`ibc_replay::Summary`), so a finished
-match can be counted without re-simulating it. Deterministic: no times, no paths. Fields are only added,
-except that replay format 3 renamed `map_hash` to `scenario_hash`.
+match can be counted without re-simulating it. Deterministic: no times, no paths.
 
 | Field | |
 |---|---|
@@ -192,8 +187,9 @@ The coordinator stores the full replay as the record and redacts on request:
 
 A team token on `view=full`, a team that did not play, or the admin token on `view=team` get 403; no token on
 `team` or `full` gets 401. A team that played both sides gets both sides' data on `view=team`. A stored file
-that is not a format-3 replay cannot be redacted: `public` and `team` answer 410, `full` still serves it. The
-last 32 redacted views are kept in memory, so a popular match is re-encoded once.
+that does not decode as a replay is a corrupt record (a worker uploaded other bytes, or the blob was damaged):
+`public` and `team` answer 500 `replay_corrupt`, and `full` still serves the stored bytes. The last 32 redacted
+views are kept in memory, so a popular match is re-encoded once.
 
 Workers never name bots, so the stored header names each side by a module hash prefix (docs/JOBS.md). The
 `public` and `team` views replace both names with the current team names; `full` is the stored bytes, so it

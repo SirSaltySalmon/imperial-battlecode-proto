@@ -30,7 +30,7 @@ async fn play_all(h: &Harness, w: &MockWorker) -> usize {
 
 #[tokio::test]
 async fn ranked_series_and_scrims_are_played_and_rated_without_maps() {
-    let mut h = without_maps();
+    let h = without_maps();
     let teams = h.league(&["alpha", "beta"]).await;
     // The pool keeps working (`league` uploaded one map), but series do not consult it.
     assert_eq!(
@@ -110,9 +110,7 @@ async fn ranked_series_and_scrims_are_played_and_rated_without_maps() {
         .iter()
         .all(|m| m["map"].is_null() && m["state"] == "done"));
 
-    // No map hosted a game, and a restart's usage backfill does not count the games without one.
-    assert_eq!(map_usage_rows(&h), 0);
-    h.reopen(|_| {});
+    // No map hosted a game.
     assert_eq!(map_usage_rows(&h), 0);
 }
 

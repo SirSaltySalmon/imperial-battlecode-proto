@@ -16,7 +16,6 @@ export function formatDuration(seconds: number): string {
 /** What to tell a person about a failed call. */
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.unavailable) return "Not available yet: this server does not offer that feature.";
     if (e.status === 429) {
       const wait = e.retryAfter !== null ? `Try again in ${formatDuration(e.retryAfter)}.` : "Try again later.";
       return `${e.message.replace(/\.$/, "")}. ${wait}`;
@@ -35,12 +34,11 @@ export function tierLabel(row: Pick<LadderRow, "tier" | "provisional">): string 
 }
 
 export function ratingText(row: Pick<LadderRow, "rating">): string {
-  return row.rating === null ? "—" : String(Math.round(row.rating));
+  return String(Math.round(row.rating));
 }
 
 export function recordText(row: Pick<LadderRow, "wins" | "losses" | "draws">): string {
-  if (row.wins === undefined) return "";
-  return `${row.wins}-${row.losses ?? 0}-${row.draws ?? 0}`;
+  return `${row.wins}-${row.losses}-${row.draws}`;
 }
 
 /** "2026-11-25 14:03" in local time; the input as is if it is not a date. */
@@ -163,12 +161,11 @@ export function seriesResultFor(s: SeriesSummary, teamId: string): string {
   return own > other ? "won" : own < other ? "lost" : "draw";
 }
 
-/** A pairing side's display name: the name if the server sent one, else the id, else "to be decided" while the
- * seat waits on an earlier match, else "bye". */
+/** A pairing side's display name: the team's name, else "to be decided" while the seat waits on an earlier
+ * match, else "bye". */
 export function pairingSide(p: Pairing, side: "a" | "b"): string {
   const name = side === "a" ? p.a_name : p.b_name;
-  const id = side === "a" ? p.a : p.b;
-  return name ?? id ?? (p.state === "waiting" ? "to be decided" : "bye");
+  return name ?? (p.state === "waiting" ? "to be decided" : "bye");
 }
 
 /** "games 2–1", "score 25–24", "higher seed (...)": how the winner of a pairing was decided. */
@@ -221,8 +218,7 @@ export function checkTournamentGames(games: number): string | null {
 
 /** "single elimination · running · 3 games per pairing · maps: a, b, c"; no maps part when there are none to show. */
 export function tournamentFacts(t: Pick<Tournament, "format" | "status" | "games" | "maps">): string {
-  const parts = [`${t.format} elimination`, t.status];
-  if (t.games !== undefined) parts.push(`${t.games} game${t.games === 1 ? "" : "s"} per pairing`);
+  const parts = [`${t.format} elimination`, t.status, `${t.games} game${t.games === 1 ? "" : "s"} per pairing`];
   if (t.maps && t.maps.length > 0) parts.push(`maps: ${t.maps.join(", ")}`);
   return parts.join(" · ");
 }

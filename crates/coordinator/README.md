@@ -40,7 +40,7 @@ binary as a blob first): `{"engine": .., "ruleset_hash": .., "wasmtime": .., "ru
 
 | | auth | |
 |---|---|---|
-| `POST /v1/workers/register`, `POST /v1/jobs/lease`, `POST /v1/jobs/{id}/heartbeat\|complete\|fail\|release`, `GET\|PUT /v1/blobs/{sha256}` | worker (blobs: reads only what its leases name, uploads only while it holds one; admin: any) | protocol v1.1, see `docs/JOBS.md` |
+| `POST /v1/workers/register`, `POST /v1/jobs/lease`, `POST /v1/jobs/{id}/heartbeat\|complete\|fail\|release`, `GET\|PUT /v1/blobs/{sha256}` | worker (blobs: reads only what its leases name, uploads only while it holds one; admin: any) | protocol v1, see `docs/JOBS.md` |
 | `POST /v1/auth/register\|login\|logout\|device\|device/approve\|device/token`, `GET /v1/me`, `POST /v1/teams`, `/v1/teams/join\|leave\|join-code/rotate`, `POST /v1/team/token` | see [`docs/api/auth.md`](../../docs/api/auth.md) | accounts, sessions, device login, teams of users |
 | `GET /v1/team`, `POST /v1/submissions`, `GET /v1/submissions` | team | upload makes the module live if it validates, unless `?live=false` |
 | `POST /v1/submissions/{id}/live` | team (its own), or admin | make a validated submission the live one |
@@ -136,9 +136,8 @@ system is in use.
 - **Computed once, stored.** Ratings are `f64` and may differ in the last bit across platforms, so they are
   computed here, as series are rated, and stored (`ratings`: `mu`, `sigma`, games, W/L/D, last played).
   Every change is also an event in the `rating_events` ledger: one `series` event per rated series (its map
-  results in game order) and one `submission` event per change of live submission. A ledger from before
-  ratings moved per series holds `game` events; they replay as one-map series. Ratings are a fold of the ledger and are recomputed from
-  it, on the coordinator, in two cases only: a quarantine took back rated results (their events are dropped,
+  results in game order) and one `submission` event per change of live submission. Ratings are a fold of
+  the ledger and are recomputed from it, on the coordinator, in two cases only: a quarantine took back rated results (their events are dropped,
   the series is rated again from the re-runs, appended at the end), and `--rating-system` changed (at
   start; switching back gives the old numbers bit for bit).
 - **Resubmission.** When a team's live submission is replaced (upload or selection), `on_new_submission`
@@ -167,8 +166,8 @@ Tables: `teams`, `submissions` (one `live` per team), `maps`, `map_usage` (games
 `current`, optional runner blobs), `workers`, `jobs` (payload, state, lease, result; `key` is unique),
 `series` (with its pinned submissions), `games` (a game points at a job), `ratings`, `rating_events` (the
 ledger ratings are a fold of), `ranked_batches` (matchmaker seeds), `settings` (the rating system that
-produced the stored ratings), `ladder_snapshots` (the last 200). Columns added since the first release are
-added to an existing data directory at start.
+produced the stored ratings), `ladder_snapshots` (the last 200). The schema is created at start if it is not
+there. It is never migrated: a data directory made with another schema is not supported, so start a new one.
 
 ## Measured end to end
 

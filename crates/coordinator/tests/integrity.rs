@@ -92,7 +92,7 @@ async fn a_verified_game_is_rated_from_the_trusted_result_not_the_untrusted_work
 }
 
 #[tokio::test]
-async fn a_result_must_say_who_won_somewhere_and_consistently() {
+async fn a_result_must_state_who_won_consistently() {
     let h = Harness::new(|_| {});
     h.set_patch().await;
     h.enqueue("ranked", 1).await;
@@ -100,24 +100,18 @@ async fn a_result_must_say_who_won_somewhere_and_consistently() {
     let job = w.lease_one(&h).await;
     let (replay, good) = fake_result(&job, false);
     h.blob(&replay).await;
-    let other = if good["outcome"] == "a" { "b" } else { "a" };
 
-    // No `outcome` and none in the summary: would be taken for an unfinished game and never rated.
+    // No `outcome`: would be taken for an unfinished game and never rated, whatever the summary says.
     let mut none = good.clone();
     none.as_object_mut().unwrap().remove("outcome");
-    none["summary"].as_object_mut().unwrap().remove("outcome");
     assert_eq!(post_result(&h, &w, &job, none).await.0, StatusCode::BAD_REQUEST);
 
-    // No `outcome`, and the summary's disagrees with `winner`.
+    // An `outcome` that disagrees with `winner`.
     let mut split = good.clone();
-    split.as_object_mut().unwrap().remove("outcome");
-    split["summary"]["outcome"] = json!(other);
+    split["outcome"] = json!(if good["outcome"] == "a" { "b" } else { "a" });
     assert_eq!(post_result(&h, &w, &job, split).await.0, StatusCode::BAD_REQUEST);
 
-    // An old worker (no `outcome`, a consistent summary) is still accepted.
-    let mut old = good;
-    old.as_object_mut().unwrap().remove("outcome");
-    assert_eq!(post_result(&h, &w, &job, old).await.0, StatusCode::OK);
+    assert_eq!(post_result(&h, &w, &job, good).await.0, StatusCode::OK);
 }
 
 #[tokio::test]

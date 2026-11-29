@@ -45,9 +45,9 @@ interface MapExports {
   memory: WebAssembly.Memory;
   ibc_alloc(len: number): number;
   ibc_free(ptr: number, len: number): void;
-  ibc_map_check?(ptr: number, len: number): number;
-  ibc_map_ptr?(): number;
-  ibc_map_len?(): number;
+  ibc_map_check(ptr: number, len: number): number;
+  ibc_map_ptr(): number;
+  ibc_map_len(): number;
   ibc_version_ptr(): number;
   ibc_version_len(): number;
 }
@@ -58,18 +58,17 @@ export type EngineParse = (text: string) => { ok: true; summary: MapSummary } | 
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
 
-/** Wrap an engine module that has the map export, or return null for a build that predates it. */
-export function engineParse(instance: WebAssembly.Instance): { version: string; parse: EngineParse } | null {
+/** Wrap an engine module's map export. */
+export function engineParse(instance: WebAssembly.Instance): { version: string; parse: EngineParse } {
   const x = instance.exports as unknown as MapExports;
-  if (!x.ibc_map_check || !x.ibc_map_ptr || !x.ibc_map_len) return null;
   const str = (ptr: number, len: number) => (len ? fromUtf8.decode(new Uint8Array(x.memory.buffer, ptr, len)) : "");
   const parse: EngineParse = (text) => {
     const bytes = utf8.encode(text);
     const ptr = x.ibc_alloc(bytes.length);
     new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
-    const rc = x.ibc_map_check!(ptr, bytes.length);
+    const rc = x.ibc_map_check(ptr, bytes.length);
     x.ibc_free(ptr, bytes.length);
-    const out = str(x.ibc_map_ptr!(), x.ibc_map_len!());
+    const out = str(x.ibc_map_ptr(), x.ibc_map_len());
     return rc === 0 ? { ok: true, summary: JSON.parse(out) as MapSummary } : { ok: false, error: out };
   };
   return { version: str(x.ibc_version_ptr(), x.ibc_version_len()), parse };
@@ -88,7 +87,7 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** The newest engine build the page ships (`engine/index.json`) that can check maps. */
+/** The newest engine build the page ships (`engine/index.json`) that it can fetch. */
 export async function loadEngineParse(base: string = document.baseURI): Promise<{ version: string; parse: EngineParse }> {
   const index = (await (await fetch(new URL("engine/index.json", base))).json()) as { versions?: unknown };
   const versions = Array.isArray(index.versions) ? index.versions.map(String) : [];
@@ -97,10 +96,9 @@ export async function loadEngineParse(base: string = document.baseURI): Promise<
     const res = await fetch(new URL(`engine/${v}.wasm`, base));
     if (!res.ok) continue;
     const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
-    const wrapped = engineParse(instance);
-    if (wrapped) return wrapped;
+    return engineParse(instance);
   }
-  throw new Error("no engine build with the map check is shipped (rebuild the engine and run `npm run engine`)");
+  throw new Error("no engine build is shipped (rebuild the engine and run `npm run engine`)");
 }
 
 /** Validate `doc` with the engine, plus the two notes the engine's summary makes possible. */

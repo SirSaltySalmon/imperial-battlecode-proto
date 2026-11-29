@@ -4,19 +4,13 @@
 //
 // The body (inputs and state hashes) is only understood by the engine module.
 
-import type { Header, RuleSource } from "./types";
+import type { Header } from "./types";
 
 export const MAGIC = "IBCR";
+/** The one format this viewer reads (docs/REPLAY.md). */
 export const FORMAT_VERSION = 3;
-/**
- * Oldest format whose header line this reader understands; the engine build for the replay decides the rest.
- * Builds of older engine versions ship beside the current one (`scripts/copy-engine.mjs`); the headers of
- * their formats 1 and 2 name the scenario a map, and `parseHeaderJson` renames those fields.
- */
-export const OLDEST_FORMAT_VERSION = 1;
 
 export interface Container {
-  formatVersion: number;
   /** The raw deflate stream after the 8-byte prefix. */
   deflated: Uint8Array;
 }
@@ -26,12 +20,11 @@ export function parseContainer(bytes: Uint8Array): Container {
     throw new Error("not an .ibcr replay (bad magic)");
   }
   const formatVersion = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true);
-  if (formatVersion < OLDEST_FORMAT_VERSION || formatVersion > FORMAT_VERSION) {
-    throw new Error(
-      `unsupported replay format version ${formatVersion} (this viewer reads ${OLDEST_FORMAT_VERSION} to ${FORMAT_VERSION})`,
-    );
+  if (formatVersion !== FORMAT_VERSION) {
+    const hint = formatVersion < FORMAT_VERSION ? "; re-run the match to record a new one" : "";
+    throw new Error(`unsupported replay format version ${formatVersion} (this viewer reads ${FORMAT_VERSION})${hint}`);
   }
-  return { formatVersion, deflated: bytes.subarray(8) };
+  return { deflated: bytes.subarray(8) };
 }
 
 /**
@@ -48,22 +41,11 @@ export function parseHeaderJson(text: string): Header {
   if (typeof raw !== "object" || raw === null || typeof raw.engine_version !== "string") {
     throw new Error("replay header is invalid: no engine_version");
   }
-  if (typeof raw.scenario !== "string" && typeof raw.map_text === "string") raw = fromFormat2(raw);
   if (typeof raw.scenario !== "string") throw new Error("replay header is invalid: no scenario");
   // A quote inside a JSON string is written `\"`, so this pattern cannot match inside `scenario` or a bot
   // name: it only finds the real key.
   const seed = /(?:^\{|,)"seed":(\d+)/.exec(text);
   return { ...(raw as unknown as Header), seed: seed ? seed[1] : String(raw.seed ?? "0") };
-}
-
-/** A format 1 or 2 header in format 3's names: `map_text` is the scenario, `rules` one text per name. */
-function fromFormat2(raw: Record<string, unknown>): Record<string, unknown> {
-  const { map_text, map_hash, rules, ...rest } = raw;
-  const out: Record<string, unknown> = { ...rest, scenario: map_text, scenario_hash: map_hash };
-  if (typeof rules === "object" && rules !== null) {
-    out.rules = Object.entries(rules).map(([name, text]): RuleSource => ({ name, text: String(text) }));
-  }
-  return out;
 }
 
 /**

@@ -165,43 +165,6 @@ async fn games_per_pairing_is_one_per_map_where_games_are_played_on_maps() {
 }
 
 #[tokio::test]
-async fn a_tournament_stored_without_games_per_pairing_plays_one_game_per_map() {
-    let h = Harness::new(|_| {});
-    setup(&h, &["alpha", "beta"]).await;
-    // The row as drafts were stored before games per pairing had a column of its own.
-    let id = "tnstored";
-    h.app
-        .db
-        .tx(|tx| {
-            Ok(tx.execute(
-                "INSERT INTO tournaments(id, name, format, field, maps, status, created_at)
-                 VALUES (?1, 'old', 'single', '{\"kind\":\"all\"}', '[\"t1\",\"t2\",\"t3\"]', 'draft', 1)",
-                [id],
-            )?)
-        })
-        .unwrap();
-    assert_eq!(public_view(&h, id).await["games"], 3);
-    act(&h, id, "lock").await;
-    act(&h, id, "start").await;
-    let w = MockWorker::register(&h, "w", false).await;
-    assert_eq!(run_out(&h, &w).await, 3);
-    let view = public_view(&h, id).await;
-    assert_eq!(view["status"], "finished", "{view}");
-    let won = pairings(&view).remove(0)["games_won"].clone();
-    assert_eq!(won[0].as_f64().unwrap() + won[1].as_f64().unwrap(), 3.0);
-    let played: Vec<String> = h
-        .app
-        .db
-        .tx(|tx| {
-            let mut st = tx.prepare("SELECT map_name FROM games ORDER BY idx")?;
-            let rows = st.query_map([], |r| r.get(0))?;
-            Ok(rows.collect::<Result<_, _>>()?)
-        })
-        .unwrap();
-    assert_eq!(played, ["t1", "t2", "t3"]);
-}
-
-#[tokio::test]
 async fn lock_leaves_out_sanctioned_teams() {
     let h = Harness::new(|_| {});
     let teams = setup(&h, &["alpha", "beta", "gamma"]).await;
@@ -451,7 +414,6 @@ async fn double_elimination_runs_to_a_champion() {
         let won = p["games_won"].as_array().unwrap();
         assert_eq!(won[0].as_f64().unwrap() + won[1].as_f64().unwrap(), 3.0);
         assert_eq!(p["score"].as_array().unwrap().len(), 2);
-        assert!(p.get("maps_won").is_none() && p.get("rounds_won").is_none());
     }
     let last = view["rounds"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["stage"], "final");
@@ -519,35 +481,6 @@ async fn a_bracket_reset_decides_when_the_losers_bracket_champion_wins_the_grand
     assert_eq!(games, played * 3);
 }
 
-#[tokio::test]
-async fn a_bracket_stored_without_a_reset_slot_gets_one_when_needed() {
-    let h = Harness::new(|_| {});
-    setup(&h, &["alpha", "beta", "gamma"]).await;
-    let id = create(&h, "double", json!({"kind": "all"})).await;
-    act(&h, &id, "lock").await;
-    let started = act(&h, &id, "start").await;
-    let slots = pairings(&started).len();
-    // A tournament started before the reset was part of the bracket has no row for it.
-    h.app
-        .db
-        .tx(|tx| {
-            Ok(tx.execute(
-                "DELETE FROM tournament_matches WHERE tournament_id = ?1 AND idx = ?2",
-                rusqlite::params![id, slots as i64 - 1],
-            )?)
-        })
-        .unwrap();
-    assert_eq!(pairings(&public_view(&h, &id).await).len(), slots - 1);
-    let w = MockWorker::register(&h, "w", false).await;
-    while play_batch(&h, &w, &id, |round, _| round != "Grand final").await > 0 {}
-    let view = public_view(&h, &id).await;
-    assert_eq!(view["status"], "finished");
-    let [grand_final, reset] = finals(&view);
-    assert_eq!(grand_final["winner"], grand_final["b"]);
-    assert_eq!(reset["state"], "done");
-    assert_eq!(view["winner"], reset["a"]);
-}
-
 /// Complete one leased job with a chosen outcome and score (by engine slot).
 async fn complete_with(h: &Harness, w: &MockWorker, job: &Value, outcome: &str, score: [i64; 2]) {
     let replay = format!("custom|{}", job["job_id"]).into_bytes();
@@ -561,7 +494,7 @@ async fn complete_with(h: &Harness, w: &MockWorker, job: &Value, outcome: &str, 
         "b" => json!(1),
         _ => Value::Null,
     };
-    let result = json!({"winner": winner, "outcome": outcome, "score": score, "ticks": 100,
+    let result = json!({"winner": winner, "outcome": outcome, "score": score, "ticks": 100, "wall_ms": 40,
                         "replay_sha256": sha, "summary": {"outcome": outcome}});
     let (status, out) = h
         .call(
@@ -699,31 +632,6 @@ async fn a_patch_change_leaves_a_started_tournament_on_its_patch() {
     let view = public_view(&h, &id).await;
     assert_eq!(view["status"], "finished");
     assert_eq!(pairings(&view)[0]["decided_by"], "games");
-}
-
-#[tokio::test]
-async fn pairings_stored_under_the_old_decided_by_names_read_back_under_the_new() {
-    let h = Harness::new(|_| {});
-    setup(&h, &["alpha", "beta"]).await;
-    let id = create(&h, "single", json!({"kind": "all"})).await;
-    act(&h, &id, "lock").await;
-    act(&h, &id, "start").await;
-    let w = MockWorker::register(&h, "w", false).await;
-    run_out(&h, &w).await;
-    // Rows decided before `decided_by` was named for games in general hold "maps" and "rounds".
-    for (stored, shown) in [("maps", "games"), ("rounds", "score"), ("seed", "seed")] {
-        h.app
-            .db
-            .tx(|tx| {
-                Ok(tx.execute(
-                    "UPDATE tournament_matches SET decided_by = ?2 WHERE tournament_id = ?1",
-                    rusqlite::params![id, stored],
-                )?)
-            })
-            .unwrap();
-        let view = public_view(&h, &id).await;
-        assert_eq!(pairings(&view)[0]["decided_by"], shown, "stored {stored:?}");
-    }
 }
 
 #[tokio::test]

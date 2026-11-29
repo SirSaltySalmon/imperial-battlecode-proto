@@ -8,7 +8,7 @@ import { parseHeaderJson } from "./ibcr";
 import type { DebugDraw, Frame, Header } from "./types";
 import type { ViewRules } from "./vision";
 
-/** The numeric fields of the engine's rules export. */
+/** The numbers of the rules export's base (`ibc_engine::rules_json`). */
 const RULE_NUMBERS = [
   "unit_radius",
   "fov_half",
@@ -18,7 +18,6 @@ const RULE_NUMBERS = [
   "plant_ticks",
   "defuse_ticks",
   "fuse_ticks",
-  "blast_radius",
 ] as const;
 
 interface EngineExports {
@@ -35,12 +34,10 @@ interface EngineExports {
   ibc_error_len(): number;
   ibc_version_ptr(): number;
   ibc_version_len(): number;
-  /** Absent in engine builds older than the rules export. */
-  ibc_rules_ptr?(): number;
-  ibc_rules_len?(): number;
-  /** Absent in engine builds older than replay format 2. */
-  ibc_records_ptr?(): number;
-  ibc_records_len?(): number;
+  ibc_rules_ptr(): number;
+  ibc_rules_len(): number;
+  ibc_records_ptr(): number;
+  ibc_records_len(): number;
 }
 
 /** Where frame JSON comes from: the engine's memory in the app, plain strings in tests. */
@@ -72,31 +69,21 @@ export class Engine {
     return this.str(this.x.ibc_version_ptr(), this.x.ibc_version_len());
   }
 
-  /**
-   * The engine's whole rules export as parsed JSON (the buy menu reads its tables), or `null` for a build
-   * that predates the export.
-   */
+  /** The engine's whole rules export as parsed JSON (the buy menu reads its tables). */
   rawRules(): unknown {
-    if (!this.x.ibc_rules_ptr || !this.x.ibc_rules_len) return null;
-    try {
-      return JSON.parse(this.str(this.x.ibc_rules_ptr(), this.x.ibc_rules_len()));
-    } catch {
-      return null;
-    }
+    return JSON.parse(this.str(this.x.ibc_rules_ptr(), this.x.ibc_rules_len()));
   }
 
   /**
    * The rules (sizes, timings, weapon names by id) of the replay loaded last, which are the rules in its
-   * header if it has them, else the rules built into this engine; `null` for a build that predates the
-   * export. Only fields of the right type are kept.
+   * header if it has them, else the rules built into this engine. Only fields of the right type are kept.
    */
-  rules(): Partial<ViewRules> | null {
+  rules(): Partial<ViewRules> {
     return viewRules(this.rawRules());
   }
 
-  /** Records JSON of the replay loaded last (`ibc_replay::records_json`), or `null` if the build has none. */
-  records(): string | null {
-    if (!this.x.ibc_records_ptr || !this.x.ibc_records_len) return null;
+  /** Records JSON of the replay loaded last (`ibc_replay::records_json`). */
+  records(): string {
     return this.str(this.x.ibc_records_ptr(), this.x.ibc_records_len());
   }
 
@@ -120,19 +107,18 @@ export class Engine {
 }
 
 /**
- * What the viewer draws with, out of a rules export; `null` when there is none. A number is read from the
- * export's top level, else from its `core` table: which of the two carries a number has differed between
- * engine builds (0.3.0 has the blast radius only in `core`).
+ * What the viewer draws with, out of the engine's rules export (`crates/engine-wasm/src/view.rs`): the numbers,
+ * weapon names and weapon ranges of its base, and the blast radius from its `core` table.
  */
-export function viewRules(raw: unknown): Partial<ViewRules> | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const fields = raw as Record<string, unknown>;
-  const core = typeof fields.core === "object" && fields.core !== null ? (fields.core as Record<string, unknown>) : {};
+export function viewRules(raw: unknown): Partial<ViewRules> {
+  const fields = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const core = (typeof fields.core === "object" && fields.core !== null ? fields.core : {}) as Record<string, unknown>;
   const out: Partial<ViewRules> = {};
   for (const key of RULE_NUMBERS) {
-    const value = typeof fields[key] === "number" ? fields[key] : core[key];
+    const value = fields[key];
     if (typeof value === "number") out[key] = value;
   }
+  if (typeof core.blast_radius === "number") out.blast_radius = core.blast_radius;
   const names = fields.weapons;
   if (Array.isArray(names) && names.every((n) => typeof n === "string")) out.weapons = names as string[];
   const ranges = fields.weapon_ranges;

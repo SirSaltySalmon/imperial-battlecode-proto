@@ -504,7 +504,7 @@ fn report_fail(
     }
 }
 
-/// `release` the job. A coordinator that predates `release` answers 404: fall back to a retryable `fail`.
+/// `release` the job: give it back without spending an attempt.
 fn report_release(ctx: &Ctx, active: &Active, reason: &str) {
     crate::log!("info", "job released", job = active.job_id, reason = reason);
     match retry(ctx, active, "release", || {
@@ -514,7 +514,6 @@ fn report_release(ctx: &Ctx, active: &Active, reason: &str) {
         Ok(()) => {
             ctx.counters.released.fetch_add(1, Ordering::Relaxed);
         }
-        Err(GiveUp::Api(ApiError::NotFound)) => report_fail(ctx, active, reason, true, None),
         Err(g) => give_up(ctx, active, "release", g),
     }
 }

@@ -33,7 +33,7 @@ fn viewer(app: &App, headers: &HeaderMap) -> ApiResult<league::Viewer> {
     }
 }
 
-/// `[{rank, team_id, team_name, rating|null, tier|null, provisional, games, series, wins, losses, draws}]`,
+/// `[{rank, team_id, team_name, rating, tier|null, provisional, games, series, wins, losses, draws}]`,
 /// computed from the stored ratings on every request (one row per team with a live submission).
 pub async fn ladder(State(app): AppState) -> ApiResult<Json<Value>> {
     let rows = app
@@ -160,12 +160,13 @@ fn redacted(
         .get(sha256)
         .map_err(ApiError::internal)?
         .ok_or_else(|| ApiError::not_found(format!("no blob {sha256}")))?;
-    // Replays recorded in an older format cannot be redacted; only the admin's view=full serves them.
+    // A stored replay that does not decode is a corrupt record (a worker uploaded the wrong bytes, or the blob
+    // was damaged): it cannot be redacted, and only view=full serves its bytes.
     let replay = Replay::decode(&full).map_err(|e| {
         ApiError::new(
-            StatusCode::GONE,
-            "replay_unredactable",
-            format!("this replay cannot be redacted ({e}); only view=full serves it"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "replay_corrupt",
+            format!("the stored replay does not decode ({e}), so it cannot be redacted; view=full serves its bytes"),
         )
     })?;
     let mut view = replay.view(keep);

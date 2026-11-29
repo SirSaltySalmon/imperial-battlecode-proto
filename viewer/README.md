@@ -71,8 +71,9 @@ viewable, keep (or copy in) the `.wasm` of each released engine before building.
 `node scripts/copy-engine.mjs path/to/ibc_engine_wasm.wasm` (or set `IBC_ENGINE_WASM`). Without either it
 reads the cargo target directory, `$CARGO_TARGET_DIR` when set.
 
-On load the viewer reads the replay header with a small JS parser of the container (`src/ibcr.ts`), fetches
-`engine/<engine_version>.wasm`, and reports a clear error if that version is not shipped. Errors from the
+On load the viewer reads the replay header with a small JS parser of the container (`src/ibcr.ts`, replay
+format 3 only), fetches `engine/<engine_version>.wasm`, and reports a clear error if that version is not
+shipped. Errors from the
 engine (corrupt file, ruleset mismatch, hash mismatch) are shown as the engine words them.
 
 ## Controls
@@ -150,8 +151,7 @@ the frame of that tick.
 Besides the frame JSON of `ibc replay dump`, each frame from the engine module carries `loadout` (both
 weapon slots, ammo per slot, the slot in hand, ability charges and cooldowns, defuse kit, damage dealt per
 unit), and the rules export carries `core`, `economy`, `weapon_rules`, `ability_rules`, `kit_rules` and
-`item_rules`; both are added in `crates/engine-wasm/src/view.rs`. An older engine build without them still
-plays: the buy menu says it has no tables and the team tab shows only the weapon in hand.
+`item_rules`; both are added in `crates/engine-wasm/src/view.rs`.
 | `src/play/` | the `ibc play` page: controls (key and mouse to input messages), HUD, server API |
 | `src/editor/` | the map editor: `doc.ts` (map text), `paint.ts`, `transform.ts` (mirrors, rotations), `history.ts` (undo), `check.ts` (engine validation), `api.ts` (lint and save on `ibc view --editor`), `draw.ts` (through `render.ts`), `input.ts`, `panel.ts`, `main.ts` |
 

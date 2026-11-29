@@ -23,11 +23,12 @@ use std::sync::Mutex;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS teams(
-  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
+  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+  join_code TEXT);
 CREATE TABLE IF NOT EXISTS submissions(
   id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id), sha256 TEXT NOT NULL, size INTEGER NOT NULL,
   language TEXT NOT NULL, fuel_mult REAL NOT NULL, status TEXT NOT NULL, reason TEXT,
-  live INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+  live INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, note TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS submissions_live ON submissions(team_id) WHERE live = 1;
 CREATE INDEX IF NOT EXISTS submissions_team ON submissions(team_id, created_at);
 CREATE TABLE IF NOT EXISTS maps(
@@ -76,7 +77,7 @@ CREATE TABLE IF NOT EXISTS ratings(
   last_played INTEGER);
 CREATE TABLE IF NOT EXISTS rating_events(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, team_a TEXT NOT NULL, team_b TEXT,
-  series_id TEXT, game_idx INTEGER, outcome TEXT, created_at INTEGER NOT NULL);
+  series_id TEXT, outcome TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rating_events_series ON rating_events(series_id);
 CREATE INDEX IF NOT EXISTS rating_events_created ON rating_events(created_at);
 CREATE TABLE IF NOT EXISTS ranked_batches(
@@ -88,13 +89,13 @@ CREATE TABLE IF NOT EXISTS ladder_snapshots(
 CREATE TABLE IF NOT EXISTS tournaments(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, format TEXT NOT NULL, field TEXT NOT NULL, maps TEXT NOT NULL,
   map_shas TEXT, status TEXT NOT NULL, excluded TEXT, winner TEXT, created_at INTEGER NOT NULL,
-  locked_at INTEGER, started_at INTEGER, finished_at INTEGER, revealed_at INTEGER, games INTEGER);
+  locked_at INTEGER, started_at INTEGER, finished_at INTEGER, revealed_at INTEGER, games INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tournament_entrants(
   tournament_id TEXT NOT NULL REFERENCES tournaments(id), seed INTEGER NOT NULL, team_id TEXT NOT NULL,
   submission_id TEXT NOT NULL, rating INTEGER, provisional INTEGER NOT NULL, PRIMARY KEY(tournament_id, seed));
 CREATE TABLE IF NOT EXISTS tournament_matches(
   tournament_id TEXT NOT NULL REFERENCES tournaments(id), idx INTEGER NOT NULL, series_id TEXT,
-  map_halves_a INTEGER, map_halves_b INTEGER, rounds_a INTEGER, rounds_b INTEGER, winner_side INTEGER,
+  game_halves_a INTEGER, game_halves_b INTEGER, score_a INTEGER, score_b INTEGER, winner_side INTEGER,
   decided_by TEXT, PRIMARY KEY(tournament_id, idx));
 CREATE INDEX IF NOT EXISTS tournament_matches_series ON tournament_matches(series_id);
 CREATE TABLE IF NOT EXISTS tournament_series(
@@ -125,39 +126,6 @@ CREATE TABLE IF NOT EXISTS patch_misses(
   until INTEGER NOT NULL, PRIMARY KEY(worker_id, engine, ruleset_hash, wasmtime));
 ";
 
-/// Columns added after the first release: `CREATE TABLE IF NOT EXISTS` does not add them to an existing data
-/// directory, so they are added here when missing.
-const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
-    ("jobs", "timeouts", "INTEGER NOT NULL DEFAULT 0"),
-    ("patches", "runner_blobs", "TEXT"),
-    ("ratings", "last_played", "INTEGER"),
-    ("teams", "join_code", "TEXT"),
-    ("submissions", "note", "TEXT"),
-    ("series", "placement_for", "TEXT"),
-    ("jobs", "lease_runners", "TEXT"),
-    // Games per pairing; NULL in a row stored before it was its own number: one per map.
-    ("tournaments", "games", "INTEGER"),
-];
-
-fn migrate(conn: &Connection) -> rusqlite::Result<()> {
-    for (table, column, decl) in ADDED_COLUMNS {
-        let present: i64 = conn.query_row(
-            &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"),
-            [column],
-            |r| r.get(0),
-        )?;
-        if present == 0 {
-            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
-        }
-    }
-    // `map_usage` is a running count of games per map; fill it once for a data directory that predates it.
-    // A game without a map has an empty `map_name` and counts for no map.
-    conn.execute_batch(
-        "INSERT INTO map_usage(name, games) SELECT map_name, COUNT(*) FROM games
-           WHERE NOT EXISTS (SELECT 1 FROM map_usage) AND map_name != '' GROUP BY map_name",
-    )
-}
-
 pub struct Db {
     conn: Mutex<Connection>,
 }
@@ -178,7 +146,6 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
-        migrate(&conn)?;
         users::init(&conn)?;
         Ok(Db {
             conn: Mutex::new(conn),
@@ -659,4 +626,37 @@ pub fn release_worker(tx: &Transaction, id: &str) -> ApiResult<()> {
         [id],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every table, index and trigger as SQLite stores it.
+    fn schema(db: &Db) -> Vec<String> {
+        db.tx(|tx| {
+            let mut st =
+                tx.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn opening_a_database_again_keeps_its_schema_and_rows() {
+        let dir = std::env::temp_dir().join(format!("ibc-coordinator-db-{}", random_hex(8)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("coordinator.sqlite");
+        let db = Db::open(&path).unwrap();
+        let created = schema(&db);
+        db.tx(|tx| create_team(tx, "alpha", "hash", 1)).unwrap();
+        drop(db);
+
+        let db = Db::open(&path).unwrap();
+        assert_eq!(schema(&db), created);
+        assert_eq!(db.tx(|tx| find_team(tx, "alpha")).unwrap().name, "alpha");
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

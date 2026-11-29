@@ -96,10 +96,8 @@ impl Active {
         Duration::from_millis(self.lease_ms.load(Ordering::Relaxed))
     }
 
-    fn set_lease_len(&self, cfg: &Config, lease_secs: Option<f64>) {
-        let len = lease_secs
-            .map(|s| Duration::from_secs_f64(s.min(cfg.lease_duration.as_secs_f64())))
-            .unwrap_or(cfg.lease_duration);
+    fn set_lease_len(&self, cfg: &Config, lease_secs: f64) {
+        let len = Duration::from_secs_f64(lease_secs.min(cfg.lease_duration.as_secs_f64()));
         self.lease_ms
             .store(len.as_millis().max(1) as u64, Ordering::Relaxed);
     }
@@ -395,7 +393,7 @@ fn start_job(ctx: &Arc<Ctx>, raw: Value, seq: u64, asked: Instant, draining: boo
     let Some(lease) = Lease::from_value(&raw) else {
         crate::log!(
             "error",
-            "leased job has no job_id / lease_token, ignoring it",
+            "leased job has no job_id, lease_token or lease_secs, ignoring it",
             job = raw
         );
         return;
@@ -467,7 +465,7 @@ fn heartbeat_loop(ctx: &Ctx) {
             let next = match ctx.client.heartbeat(&a.job_id, &a.lease_token) {
                 Ok(response) => {
                     if let Some(secs) = crate::protocol::lease_secs(&response) {
-                        a.set_lease_len(&ctx.cfg, Some(secs));
+                        a.set_lease_len(&ctx.cfg, secs);
                     }
                     *a.lease_deadline.lock().unwrap_or_else(|e| e.into_inner()) =
                         sent + a.lease_len();

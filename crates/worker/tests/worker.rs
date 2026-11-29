@@ -287,36 +287,6 @@ fn missing_blob_is_failed_wrong_patch_and_unknown_kind_are_released() {
 }
 
 #[test]
-fn a_coordinator_without_release_gets_a_retryable_fail_instead() {
-    let Some(f) = fixture() else { return };
-    let r = rig(f, "norelease");
-    r.mock.state().no_release = true;
-    let mut other = f.patch.clone();
-    other["engine"] = json!("9.9.9");
-    r.mock.push_job(match_job(
-        "patch",
-        &other,
-        &r.rusher,
-        &r.holder,
-        &r.crossfire,
-        1,
-    ));
-    assert_eq!(
-        r.run(),
-        Stats {
-            completed: 0,
-            failed: 1,
-            released: 0,
-            dropped: 0
-        }
-    );
-    assert_eq!(
-        r.mock.state().failed,
-        [("patch".to_string(), "patch mismatch".to_string(), true)]
-    );
-}
-
-#[test]
 fn heartbeats_are_sent_while_a_job_is_in_hand() {
     let Some(f) = fixture() else { return };
     let mut r = rig(f, "heartbeat");

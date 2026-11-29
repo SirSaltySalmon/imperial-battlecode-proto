@@ -3,12 +3,11 @@
 //! `rating_events` is the history every rating is a fold of: one `series` event per rated series (in the
 //! order the series were rated; `outcome` lists its map results in game order, e.g. `a,draw,b`), one
 //! `submission` event per change of a team's live submission and one `balance` event per team whose
-//! uncertainty a balance patch widened (`outcome` holds the factor). A ledger written before ratings moved
-//! per series holds `game` events instead, one map each; they replay as one-map series. The `ratings` table
-//! holds the result, computed once, as each event happens, and stored: ratings are `f64` and may differ in
-//! the last bit across platforms, so they are never recomputed on read. They are recomputed from the ledger,
-//! here, in two cases only: a quarantine invalidated results that were already rated (their events are
-//! dropped first), and the configured rating system changed.
+//! uncertainty a balance patch widened (`outcome` holds the factor). The `ratings` table holds the result,
+//! computed once, as each event happens, and stored: ratings are `f64` and may differ in the last bit across
+//! platforms, so they are never recomputed on read. They are recomputed from the ledger, here, in two cases
+//! only: a quarantine invalidated results that were already rated (their events are dropped first), and the
+//! configured rating system changed.
 
 use super::{set_setting, setting};
 use crate::config::Config;
@@ -98,12 +97,11 @@ fn parse_outcomes(text: &str) -> Option<Vec<Outcome>> {
     text.split(',').map(parse_outcome).collect()
 }
 
-/// Rated maps recorded by a `game` or `series` event (0 for anything else).
-pub fn event_games(kind: &str, outcome: Option<&str>) -> u32 {
-    match (kind, outcome.and_then(parse_outcomes)) {
-        ("game" | "series", Some(o)) => o.len() as u32,
-        _ => 0,
-    }
+/// Rated maps recorded by a `series` event's `outcome`.
+pub fn event_games(outcome: Option<&str>) -> u32 {
+    outcome
+        .and_then(parse_outcomes)
+        .map_or(0, |o| o.len() as u32)
 }
 
 pub fn load(tx: &Transaction, hook: &dyn RatingHook, team_id: &str) -> ApiResult<Standing> {
@@ -232,9 +230,8 @@ pub fn balance_patch(
 
 /// Drop the rating events of these series (their results were invalidated). Call `recompute` afterwards.
 pub fn forget_series(tx: &Transaction, series_ids: &[String]) -> ApiResult<usize> {
-    let mut st = tx.prepare_cached(
-        "DELETE FROM rating_events WHERE kind IN ('game', 'series') AND series_id = ?1",
-    )?;
+    let mut st =
+        tx.prepare_cached("DELETE FROM rating_events WHERE kind = 'series' AND series_id = ?1")?;
     let mut n = 0;
     for id in series_ids {
         n += st.execute([id])?;
@@ -276,7 +273,7 @@ pub fn recompute(tx: &Transaction, hook: &dyn RatingHook, now: i64) -> ApiResult
             &e.team_b,
             e.outcome.as_deref().and_then(parse_outcomes),
         ) {
-            ("game" | "series", Some(team_b), Some(outcomes)) => {
+            ("series", Some(team_b), Some(outcomes)) => {
                 let (mut a, mut b) = (standing(&e.team_a), standing(team_b));
                 apply_series(hook, &mut a, &mut b, &outcomes, e.at);
                 teams.insert(e.team_a.clone(), a);

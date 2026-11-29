@@ -102,8 +102,7 @@ fn stage_name(stage: Stage) -> &'static str {
     }
 }
 
-/// The bracket grouped by (stage, round), in play order within each stage. A bracket stored before the
-/// grand final reset was part of the shape shows the matches it has rows for.
+/// The bracket grouped by (stage, round), in play order within each stage.
 fn rounds_view(t: &Tournament, entrants: &[Entrant], rows: &[MatchRow]) -> Value {
     let (shape, states) = bracket_state(t, entrants.len(), rows);
     let mut rounds: Vec<Value> = Vec::new();

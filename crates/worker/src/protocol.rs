@@ -71,8 +71,8 @@ pub struct Lease {
     pub job_id: String,
     pub lease_token: String,
     pub kind: String,
-    /// The lease length the coordinator grants (`lease_secs`), if it says.
-    pub lease_secs: Option<f64>,
+    /// The lease length the coordinator grants (`lease_secs`).
+    pub lease_secs: f64,
 }
 
 impl Lease {
@@ -82,7 +82,7 @@ impl Lease {
             job_id: s("job_id")?,
             lease_token: s("lease_token")?,
             kind: s("kind").unwrap_or_default(),
-            lease_secs: lease_secs(v),
+            lease_secs: lease_secs(v)?,
         })
     }
 }
@@ -106,7 +106,6 @@ pub struct MatchResult<'a> {
     /// The bytes of `summary.json`, embedded verbatim.
     pub summary: &'a RawValue,
     /// Wall-clock time of the match in the runner: what the coordinator sizes ranked batches by.
-    #[serde(skip_serializing_if = "Value::is_null")]
     pub wall_ms: &'a Value,
 }
 
@@ -123,7 +122,7 @@ mod tests {
     #[test]
     fn seed_is_exact_and_unknown_fields_are_ignored() {
         let v: Value = serde_json::from_str(
-            r#"{"job_id":"j","lease_token":"t","kind":"match","future":{"x":1},
+            r#"{"job_id":"j","lease_token":"t","lease_secs":180,"kind":"match","future":{"x":1},
                 "patch":{"engine":"0.1.0","ruleset_hash":"00d2cae8a4f4c61b","wasmtime":"51.0.0","abi":0},
                 "bot_a":{"sha256":"a","fuel_mult":2.5},"bot_b":{"sha256":"b","language":"cpp"},"map":{"sha256":"m"},
                 "seed":18446744073709551615}"#,
@@ -139,7 +138,8 @@ mod tests {
             (m.bot_a.language.as_deref(), m.bot_b.language.as_deref()),
             (None, Some("cpp"))
         );
-        assert_eq!(Lease::from_value(&v).unwrap().job_id, "j");
+        let lease = Lease::from_value(&v).unwrap();
+        assert_eq!((lease.job_id.as_str(), lease.lease_secs), ("j", 180.0));
         assert_eq!(m.patch.dir_name().unwrap(), "0.1.0-00d2cae8a4f4c61b-51.0.0");
         assert_eq!(m.map.unwrap().sha256, "m");
     }

@@ -2,7 +2,7 @@
 //
 // Auth is the session cookie (`credentials: "same-origin"`, `X-IBC-CSRF: 1` on every write) or, for
 // organisers and development, a bearer token kept for the browser tab. Every failure becomes an `ApiError`
-// carrying the server's `{error, message}`, the retry time of a 429, and whether the endpoint exists at all.
+// carrying the server's `{error, message}` and the retry time of a 429.
 
 // ---- contract types ----
 
@@ -86,13 +86,13 @@ export interface LadderRow {
   rank: number;
   team_id: string;
   team_name: string;
-  rating: number | null;
+  rating: number;
   tier: string | null;
   provisional: boolean;
   games: number;
-  wins?: number;
-  losses?: number;
-  draws?: number;
+  wins: number;
+  losses: number;
+  draws: number;
 }
 
 export interface MatchTeam {
@@ -177,16 +177,13 @@ export interface ServerConfig {
   scenarios: "required" | "none";
 }
 
-/** A server that predates `GET config` plays every game on a map. */
-export const DEFAULT_CONFIG: ServerConfig = { scenarios: "required" };
-
 export type DecidedBy = "games" | "score" | "seed";
 
 export interface Pairing {
   a: string | null;
   b: string | null;
-  a_name?: string | null;
-  b_name?: string | null;
+  a_name: string | null;
+  b_name: string | null;
   seed_a: number | null;
   seed_b: number | null;
   games_won: [number, number] | null;
@@ -194,8 +191,8 @@ export interface Pairing {
   winner: string | null;
   decided_by: DecidedBy | null;
   /** `waiting`: a seat is still to be decided; `bye`: one seat is empty; `empty`: nobody plays it (an unneeded
-   * bracket reset, or two byes). Absent from servers that predate it. */
-  state?: "waiting" | "running" | "done" | "bye" | "empty";
+   * bracket reset, or two byes). */
+  state: "waiting" | "running" | "done" | "bye" | "empty";
 }
 
 export interface TournamentSummary {
@@ -206,12 +203,12 @@ export interface TournamentSummary {
 }
 
 export interface Tournament extends TournamentSummary {
-  /** `name` (e.g. "Grand final reset") is absent from servers that predate it. */
-  rounds: { name?: string; pairings: Pairing[] }[];
+  /** `name`: e.g. "Winners round 1", "Grand final reset". */
+  rounds: { name: string; pairings: Pairing[] }[];
   /** `null` until revealed (except for organisers); empty for a tournament played without maps. */
   maps: string[] | null;
-  /** Games per pairing. Absent from servers that predate it. */
-  games?: number;
+  /** Games per pairing. */
+  games: number;
 }
 
 export type TournamentField =
@@ -260,13 +257,6 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
-
-  /** The server has no such endpoint (not deployed or not merged yet), as opposed to "no such thing". */
-  get unavailable(): boolean {
-    return (
-      (this.status === 404 && (this.code === "" || this.code === "no_route")) || this.status === 405 || this.status === 501
-    );
-  }
 }
 
 /** `Retry-After` as seconds: a number of seconds or an HTTP date. */
@@ -296,59 +286,6 @@ export function toApiError(status: number, retryAfterHeader: string | null, body
   }
   if (message === "") message = code !== "" ? code : `HTTP ${status}`;
   return new ApiError(status, code, message, status === 429 ? retry : null);
-}
-
-// ---- normalisers (tolerate the shapes the server has sent while the contract settled) ----
-
-function asRecord(v: unknown): Record<string, unknown> {
-  return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-}
-
-function numOrNull(v: unknown): number | null {
-  return typeof v === "number" && Number.isFinite(v) ? v : null;
-}
-
-/** `GET ladder`: the contract's array, or the older `{teams:[{name,...}]}` snapshot. */
-export function normalizeLadder(raw: unknown): LadderRow[] {
-  const list = Array.isArray(raw) ? raw : asRecord(raw).teams;
-  if (!Array.isArray(list)) return [];
-  return list.map((item, i) => {
-    const r = asRecord(item);
-    const name = r.team_name ?? r.name;
-    return {
-      rank: numOrNull(r.rank) ?? i + 1,
-      team_id: String(r.team_id ?? ""),
-      team_name: typeof name === "string" ? name : String(r.team_id ?? ""),
-      rating: numOrNull(r.rating),
-      tier: typeof r.tier === "string" ? r.tier : null,
-      provisional: r.provisional === true,
-      games: numOrNull(r.games) ?? 0,
-      wins: numOrNull(r.wins) ?? undefined,
-      losses: numOrNull(r.losses) ?? undefined,
-      draws: numOrNull(r.draws) ?? undefined,
-    };
-  });
-}
-
-/** `GET matches`: `{matches, next}` or a bare array. */
-export function normalizeMatches(raw: unknown): MatchPage {
-  if (Array.isArray(raw)) return { matches: raw as Match[], next: null };
-  const r = asRecord(raw);
-  const matches = Array.isArray(r.matches) ? (r.matches as Match[]) : [];
-  return { matches, next: typeof r.next === "string" ? r.next : null };
-}
-
-/** `GET config`, reading anything it does not know as the default. */
-export function normalizeConfig(raw: unknown): ServerConfig {
-  return { scenarios: asRecord(raw).scenarios === "none" ? "none" : DEFAULT_CONFIG.scenarios };
-}
-
-/** A list endpoint that answers `[...]`, `{<key>: [...]}`, or an object with one list in it. */
-export function listOf<T>(raw: unknown, key: string): T[] {
-  if (Array.isArray(raw)) return raw as T[];
-  const r = asRecord(raw);
-  const list = Array.isArray(r[key]) ? r[key] : Object.values(r).find(Array.isArray);
-  return Array.isArray(list) ? (list as T[]) : [];
 }
 
 // ---- client ----
@@ -459,7 +396,7 @@ export class Api {
 
   // submissions
   async submissions(): Promise<Submission[]> {
-    return listOf<Submission>(await this.request("GET", "submissions"), "submissions");
+    return (await this.request<{ submissions: Submission[] }>("GET", "submissions")).submissions;
   }
   upload(wasm: Blob, language: Language, live: boolean, note?: string): Promise<UploadResponse> {
     return this.request("POST", "submissions", {
@@ -473,11 +410,11 @@ export class Api {
   }
 
   // league
-  async ladder(): Promise<LadderRow[]> {
-    return normalizeLadder(await this.request("GET", "ladder"));
+  ladder(): Promise<LadderRow[]> {
+    return this.request("GET", "ladder");
   }
-  async matches(q: MatchQuery = {}): Promise<MatchPage> {
-    return normalizeMatches(await this.request("GET", "matches", { query: { ...q } }));
+  matches(q: MatchQuery = {}): Promise<MatchPage> {
+    return this.request("GET", "matches", { query: { ...q } });
   }
   series(id: string): Promise<Series> {
     return this.request("GET", `series/${encodeURIComponent(id)}`);
@@ -486,20 +423,15 @@ export class Api {
     return this.request("POST", "scrims", { json: req });
   }
   async maps(): Promise<MapInfo[]> {
-    return listOf<MapInfo>(await this.request("GET", "maps"), "maps");
+    return (await this.request<{ maps: MapInfo[] }>("GET", "maps")).maps;
   }
-  async config(): Promise<ServerConfig> {
-    try {
-      return normalizeConfig(await this.request("GET", "config"));
-    } catch (e) {
-      if (e instanceof ApiError && e.unavailable) return DEFAULT_CONFIG;
-      throw e;
-    }
+  config(): Promise<ServerConfig> {
+    return this.request("GET", "config");
   }
 
   // tournaments
   async tournaments(): Promise<TournamentSummary[]> {
-    return listOf<TournamentSummary>(await this.request("GET", "tournaments"), "tournaments");
+    return (await this.request<{ tournaments: TournamentSummary[] }>("GET", "tournaments")).tournaments;
   }
   tournament(id: string): Promise<Tournament> {
     return this.request("GET", `tournaments/${encodeURIComponent(id)}`);
@@ -516,10 +448,10 @@ export class Api {
     return this.request("GET", "admin/overview");
   }
   async adminFlags(): Promise<Record<string, unknown>[]> {
-    return listOf<Record<string, unknown>>(await this.request("GET", "admin/flags"), "flags");
+    return (await this.request<{ flags: Record<string, unknown>[] }>("GET", "admin/flags")).flags;
   }
   async adminAudit(): Promise<Record<string, unknown>[]> {
-    return listOf<Record<string, unknown>>(await this.request("GET", "admin/audit"), "entries");
+    return (await this.request<{ entries: Record<string, unknown>[] }>("GET", "admin/audit")).entries;
   }
   moderate(teamId: string, action: ModerationAction, req: ModerationRequest): Promise<unknown> {
     return this.request("POST", `admin/teams/${encodeURIComponent(teamId)}/${action}`, { json: req });

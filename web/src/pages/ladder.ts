@@ -40,8 +40,7 @@ function standing(row: LadderRow | undefined): HTMLElement {
   return h(
     "p",
     {},
-    `Rank ${row.rank} · ${tierLabel(row)} · rating ${ratingText(row)} · ${row.games} games`,
-    row.wins !== undefined ? ` · ${recordText(row)}` : "",
+    `Rank ${row.rank} · ${tierLabel(row)} · rating ${ratingText(row)} · ${row.games} games · ${recordText(row)}`,
   );
 }
 
