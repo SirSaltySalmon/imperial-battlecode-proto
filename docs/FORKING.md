@@ -77,6 +77,9 @@ the exceptions listed under "What else names the shooter".
 - `tools/`: `bench.sh`, `ab.sh`, `balance.sh`, `loadout.sh` and `lab.sh` run the shooter's bench and combat
   lab. `devstack.sh`, `webstack.sh` and `webstack_full.sh` boot the platform but seed it with the shooter's
   maps and bots, and build its viewer. `platform_only.sh` is the platform's.
+- The apps' tests that use the shooter: `apps/coordinator`'s pin its `GameInfo` and upload-check its
+  exception bots; `apps/cli`'s `tests/debug_build.rs`, the submit test of `tests/remote.rs` and the replay
+  test of `src/view.rs` read `sdk/rust`, `fixtures/golden/bots/idle.wasm`, `maps/` and `fixtures/sample.ibcr`.
 - `platform/worker`'s tests that drive a real runner (`tests/e2e.rs`, `tests/runners.rs`, `tests/worker.rs`;
   they run only when `IBC_RUNNER` names a built `ibc`) and its `mock-coordinator` example build bots from
   `bots/` and read maps from `maps/`: point them at your bots and scenarios.
