@@ -4,9 +4,10 @@
 //! dispatches; to add a language, add a variant to `Language`, a detection rule, and a module with a
 //! `build(dir, release) -> Result<PathBuf>` function that returns the freshly built wasm.
 
-mod cpp;
+pub(crate) mod cpp;
 mod rust;
 
+use crate::game::TheGame;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -83,7 +84,7 @@ pub fn build_bot(bot_dir: &Path, release: bool) -> Result<BuiltBot> {
     };
     let wasm = std::fs::read(&artifact).with_context(|| format!("reading {}", artifact.display()))?;
     let wasm = with_language_section(wasm, language);
-    ibc_runner::check_wasm::<ibc_engine::Match>(&wasm).with_context(|| format!("{} is not a usable bot", artifact.display()))?;
+    ibc_runner::check_wasm::<TheGame>(&wasm).with_context(|| format!("{} is not a usable bot", artifact.display()))?;
     let out_dir = bot_dir.join(".ibc");
     std::fs::create_dir_all(&out_dir).with_context(|| format!("creating {}", out_dir.display()))?;
     let wasm_path = out_dir.join("bot.wasm");

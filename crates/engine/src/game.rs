@@ -261,7 +261,11 @@ impl ibc_game::Game for Match {
     }
 }
 
+/// The scenario as a map. A match given no scenario gets an empty one, and the shooter needs a map.
 fn parse_map(text: &str) -> Result<Map, String> {
+    if text.is_empty() {
+        return Err("no map given: every match of this game is played on a map".into());
+    }
     Map::parse(text).map_err(|e| format!("map: {e}"))
 }
 
@@ -486,6 +490,20 @@ mod tests {
             r#"[0,8,"ab01"]"#
         );
         assert!(Match::recorded_json(&[9]).is_err());
+    }
+
+    #[test]
+    fn a_match_without_a_map_is_refused_by_name() {
+        use ibc_game::Game;
+        let err = <Match as Game>::scenario_hash("").unwrap_err();
+        assert!(err.starts_with("no map given"), "{err}");
+        assert_eq!(
+            <Match as Game>::new(Ruleset::builtin(), "", 1).err(),
+            Some(err)
+        );
+        assert!(<Match as Game>::scenario_hash("name: x\n")
+            .unwrap_err()
+            .starts_with("map: "));
     }
 
     #[test]

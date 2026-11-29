@@ -4,11 +4,11 @@ mod admin;
 mod batch;
 mod build;
 mod embedded;
+mod game;
 mod init;
 mod job;
 mod remote;
 mod new;
-mod play;
 mod replay_view;
 mod toolchain;
 mod update;
@@ -18,8 +18,8 @@ mod workspace;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
-use ibc_engine::Match;
-use ibc_replay::{hash_hex, Replay};
+use game::TheGame;
+use ibc_replay::{hash_hex, Game, Replay, Rules};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -71,7 +71,7 @@ enum Command {
     },
     /// Run many matches in parallel from a manifest, or from JSON jobs on stdin (--jsonl)
     RunBatch {
-        /// Text manifest: `botA botB map seed outdir` per line (paths relative to the manifest)
+        /// Text manifest: `botA botB [map] seed outdir` per line (paths relative to the manifest)
         #[arg(required_unless_present = "jsonl", conflicts_with = "jsonl")]
         manifest: Option<PathBuf>,
         /// Read one JSON job per stdin line and write only JSON events to stdout (see docs/JOBS.md)
@@ -115,11 +115,8 @@ enum Command {
         #[arg(long)]
         server: Option<String>,
     },
-    /// Play alongside your team's bot in the browser: ibc play TEAM_BOT OPPONENT [--map M] [--unit SLOT] ...
-    Play {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
+    #[command(flatten)]
+    Game(game::Command),
 }
 
 #[derive(Subcommand)]
@@ -168,7 +165,7 @@ fn replay(command: ReplayCommand) -> Result<()> {
     match command {
         ReplayCommand::Verify { file } => {
             let r = load_replay(&file)?;
-            ibc_replay::verify::<Match>(&r).map_err(|e| anyhow!("{}: verification FAILED: {e}", file.display()))?;
+            ibc_replay::verify::<TheGame>(&r).map_err(|e| anyhow!("{}: verification FAILED: {e}", file.display()))?;
             let res = &r.header.result;
             println!("ok: {} ticks, score {}-{}, every state hash matches", res.ticks, res.score[0], res.score[1]);
             for t in (0..2).filter(|&t| r.header.redacted[t]) {
@@ -179,9 +176,9 @@ fn replay(command: ReplayCommand) -> Result<()> {
             let r = load_replay(&file)?;
             let mut out = std::io::BufWriter::new(std::io::stdout().lock());
             let mut io_error = None;
-            let sim = r.simulate(|m: &Match| {
+            let sim = r.simulate(|game: &TheGame| {
                 if io_error.is_none() {
-                    io_error = writeln!(out, "{}", m.frame_json()).err();
+                    io_error = writeln!(out, "{}", Game::frame_json(game)).err();
                 }
             });
             // A closed pipe (`| head`) is not an error worth reporting.
@@ -205,26 +202,32 @@ fn replay(command: ReplayCommand) -> Result<()> {
     Ok(())
 }
 
+/// Hash of the rules this binary plays by: with the versions, the patch identity.
+pub(crate) fn ruleset_hash() -> String {
+    let rules: <TheGame as Game>::Rules = Rules::builtin();
+    hash_hex(Rules::hash(&rules))
+}
+
 fn version(json: bool) {
-    let ruleset = hash_hex(ibc_engine::Ruleset::builtin().hash());
+    let ruleset = ruleset_hash();
     if json {
         println!(
             "{}",
             serde_json::json!({
                 "ibc": env!("CARGO_PKG_VERSION"),
-                "engine": ibc_engine::ENGINE_VERSION,
+                "engine": TheGame::ENGINE_VERSION,
                 "ruleset_hash": ruleset,
                 "wasmtime": ibc_runner::WASMTIME_VERSION,
-                "abi": ibc_abi::ABI_VERSION,
+                "abi": TheGame::ABI_VERSION,
                 "replay_format": ibc_replay::FORMAT_VERSION,
             })
         );
     } else {
         println!("ibc {}", env!("CARGO_PKG_VERSION"));
-        println!("engine {}", ibc_engine::ENGINE_VERSION);
+        println!("engine {}", TheGame::ENGINE_VERSION);
         println!("ruleset {ruleset}");
         println!("wasmtime {}", ibc_runner::WASMTIME_VERSION);
-        println!("abi {}", ibc_abi::ABI_VERSION);
+        println!("abi {}", TheGame::ABI_VERSION);
     }
 }
 
@@ -238,6 +241,11 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Run { bot_a, bot_b, map, seed, out, frames, max_ticks, fuel_mult_a, fuel_mult_b } => {
             let (bot_b, map) = workspace::run_defaults(bot_b, map)?;
+            if map.is_none() {
+                // A game played on a map refuses the match before any bot is built.
+                TheGame::scenario_hash("")
+                    .map_err(|e| anyhow!("{e} (give --map, or set `[run] map` in the workspace's ibc.toml)"))?;
+            }
             let mut a = job::resolve_bot(&bot_a)?;
             let mut b = job::resolve_bot(&bot_b)?;
             a.fuel_override = fuel_mult_a;
@@ -272,7 +280,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Init(args) => init::run(args)?,
         Command::New(args) => new::run(args)?,
         Command::Update { server } => update::run(server)?,
-        Command::Play { args } => play::run(args)?,
+        Command::Game(command) => game::run(command)?,
     }
     Ok(())
 }

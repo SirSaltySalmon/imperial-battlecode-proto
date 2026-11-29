@@ -3,6 +3,7 @@
 //! Only `.ibcr` files under the folder are ever read. The listing decodes each replay's header so the menu
 //! can say who played, where and how it ended, without the page fetching every file.
 
+use crate::game;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,7 @@ pub struct Entry {
     /// Path below the folder, with `/` separators.
     pub path: String,
     pub bots: [String; 2],
+    /// The name of the scenario played (`game::scenario_name`).
     pub map: String,
     pub score: [i32; 2],
     /// 0 = team A, 1 = team B, null = draw or unfinished.
@@ -55,12 +57,11 @@ fn entry(dir: &Path, file: &Path) -> Option<Entry> {
     let header = replay.header;
     let relative: Vec<String> =
         file.strip_prefix(dir).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let map = header.scenario.lines().find_map(|l| l.strip_prefix("name:")).unwrap_or("").trim().to_string();
     let [a, b] = header.bots;
     Some(Entry {
         path: relative.join("/"),
         bots: [a.name, b.name],
-        map,
+        map: game::scenario_name(&header.scenario),
         score: header.result.score,
         winner: header.result.winner,
         ticks: header.result.ticks,

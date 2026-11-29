@@ -3,14 +3,16 @@
 
 use super::client::{encode, CliError, CliResult, EXIT_ERROR};
 use super::{s, safe_name, Opts};
+use crate::game::MAP_EXT;
 use serde_json::{json, Value};
 use std::path::Path;
 
+/// `name` with the game's map extension.
 fn file_name(name: &str) -> String {
-    if name.ends_with(".ibcmap") {
+    if name.ends_with(&format!(".{MAP_EXT}")) {
         name.to_string()
     } else {
-        format!("{name}.ibcmap")
+        format!("{name}.{MAP_EXT}")
     }
 }
 
@@ -108,12 +110,13 @@ mod tests {
 
     #[test]
     fn names_that_could_escape_the_directory_are_refused() {
-        assert!(safe_name("crossfire"));
+        assert!(safe_name("arena"));
         assert!(safe_name("v2.arena_b-1"));
         for bad in ["", "..", ".hidden", "a/b", "a\\b", "c:x", "x y"] {
             assert!(!safe_name(bad), "{bad:?}");
         }
-        assert_eq!(file_name("crossfire"), "crossfire.ibcmap");
-        assert_eq!(file_name("crossfire.ibcmap"), "crossfire.ibcmap");
+        let file = format!("arena.{MAP_EXT}");
+        assert_eq!(file_name("arena"), file);
+        assert_eq!(file_name(&file), file);
     }
 }

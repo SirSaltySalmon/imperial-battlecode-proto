@@ -46,7 +46,7 @@ jobs interleave; per job the order is `started` then exactly one of `finished` /
 - A line that is not a valid job produces `failed` with the line's `id` (or `null`) and no `started`.
 - **stderr**: free-form logs. **Exit code**: 0 at EOF, whatever the job results were.
 
-The text form `ibc run-batch <manifest> [--jobs N]` takes `botA botB map seed outdir` per line (`#`
+The text form `ibc run-batch <manifest> [--jobs N]` takes `botA botB [map] seed outdir` per line (`#`
 comments, paths relative to the manifest, bots may be directories), prints human-readable lines and exits 1
 if any match failed.
 
@@ -197,8 +197,9 @@ setting (`--scenarios`, `IBC_SCENARIOS`) says which:
 
 **Rolling deploys.** A worker older than the optional `map` cannot parse a job without one: it fails it with
 `retryable: true`, so the job uses up its attempts and is dead-lettered. Upgrade every worker before a
-coordinator is switched to `none`. The same happens to a job without a map on a runner that needs one (the
-shooter's `ibc` answers `invalid job`), so the patch's runner must be the mapless game's.
+coordinator is switched to `none`. A job without a map on a runner that needs one is dead-lettered too, on
+its first lease: the shooter's `ibc` runs it and reports it `failed` (`no map given`), which is bad input,
+`retryable: false`. So the patch's runner must be the mapless game's.
 
 ### Runner blobs (1.1, optional)
 

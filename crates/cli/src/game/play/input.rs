@@ -280,7 +280,7 @@ mod tests {
     use super::*;
     use ibc_engine::{Map, Match, Ruleset};
 
-    const MAP: &str = include_str!("../../../../maps/crossfire.ibcmap");
+    const MAP: &str = include_str!("../../../../../maps/crossfire.ibcmap");
 
     fn game() -> Match {
         Match::new(Ruleset::builtin(), Map::parse(MAP).unwrap(), 7)

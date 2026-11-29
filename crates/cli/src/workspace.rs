@@ -148,33 +148,40 @@ pub fn warn_if_stale(bot_dir: &Path) {
 }
 
 /// Fill in `ibc run`'s second bot and map from the `[run]` table of the workspace around the current
-/// directory when they were not given.
-pub fn run_defaults(bot_b: Option<PathBuf>, map: Option<PathBuf>) -> Result<(PathBuf, PathBuf)> {
+/// directory when they were not given. The map stays `None` when there is no default either: the game then
+/// gets no scenario.
+pub fn run_defaults(
+    bot_b: Option<PathBuf>,
+    map: Option<PathBuf>,
+) -> Result<(PathBuf, Option<PathBuf>)> {
+    run_defaults_from(Path::new("."), bot_b, map)
+}
+
+/// `run_defaults` for a run started in `cwd`.
+fn run_defaults_from(
+    cwd: &Path,
+    bot_b: Option<PathBuf>,
+    map: Option<PathBuf>,
+) -> Result<(PathBuf, Option<PathBuf>)> {
     if let (Some(b), Some(m)) = (&bot_b, &map) {
-        return Ok((b.clone(), m.clone()));
+        return Ok((b.clone(), Some(m.clone())));
     }
-    let Some(root) = find(Path::new(".")) else {
-        bail!("give the second bot and --map, or run inside a workspace made by `ibc init` (its ibc.toml has defaults)");
+    let Some(root) = find(cwd) else {
+        return match bot_b {
+            Some(b) => Ok((b, None)),
+            None => bail!("give the second bot and --map, or run inside a workspace made by `ibc init` (its ibc.toml has defaults)"),
+        };
     };
     let config = load(&root)?;
-    let default = |key: &str| -> Result<PathBuf> {
-        match string(&config, "run", key) {
-            Some(p) => Ok(root.join(p)),
-            None => bail!(
-                "{}: no [run] {key} to default to",
-                root.join(CONFIG).display()
-            ),
-        }
-    };
-    let bot_b = match bot_b {
+    let default = |key: &str| string(&config, "run", key).map(|p| root.join(p));
+    let bot_b = match bot_b.or_else(|| default("opponent")) {
         Some(b) => b,
-        None => default("opponent")?,
+        None => bail!(
+            "{}: no [run] opponent to default to",
+            root.join(CONFIG).display()
+        ),
     };
-    let map = match map {
-        Some(m) => m,
-        None => default("map")?,
-    };
-    Ok((bot_b, map))
+    Ok((bot_b, map.or_else(|| default("map"))))
 }
 
 #[cfg(test)]
@@ -184,7 +191,7 @@ mod tests {
     #[test]
     fn set_pin_rewrites_only_the_pin() {
         let dir = crate::init::tests::temp_dir("pin");
-        let text = "# mine\n[ibc]  # pinned [by hand]\n# comment\nversion = \"0.0.1\"\n\n[run]\nmap = \"maps/x.ibcmap\"\nversion = \"keep\"\n";
+        let text = "# mine\n[ibc]  # pinned [by hand]\n# comment\nversion = \"0.0.1\"\n\n[run]\nmap = \"maps/x\"\nversion = \"keep\"\n";
         std::fs::write(dir.join(CONFIG), text).unwrap();
         assert_eq!(set_pin(&dir, "9.9.9").unwrap().as_deref(), Some("0.0.1"));
         let after = std::fs::read_to_string(dir.join(CONFIG)).unwrap();
@@ -205,6 +212,36 @@ mod tests {
         let t = load(&dir).unwrap();
         assert_eq!(string(&t, "ibc", "version"), Some("1.2.3"));
         assert_eq!(string(&t, "run", "map"), Some("m"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn run_defaults_leave_the_map_out_when_there_is_none() {
+        let dir = crate::init::tests::temp_dir("run-defaults");
+        let root = std::path::absolute(&dir).unwrap();
+        let (b, m) = (Some(PathBuf::from("b")), Some(PathBuf::from("m")));
+        // Outside a workspace only the opponent is needed.
+        assert_eq!(
+            run_defaults_from(&dir, b.clone(), None).unwrap(),
+            (PathBuf::from("b"), None)
+        );
+        assert!(run_defaults_from(&dir, None, m.clone()).is_err());
+        std::fs::write(dir.join(CONFIG), "[ibc]\n[run]\nopponent = \"bots/x\"\n").unwrap();
+        assert_eq!(
+            run_defaults_from(&dir, None, None).unwrap(),
+            (root.join("bots/x"), None)
+        );
+        std::fs::write(dir.join(CONFIG), "[ibc]\n[run]\nmap = \"maps/y\"\n").unwrap();
+        assert_eq!(
+            run_defaults_from(&dir, b.clone(), None).unwrap(),
+            (PathBuf::from("b"), Some(root.join("maps/y")))
+        );
+        assert_eq!(
+            run_defaults_from(&dir, b.clone(), m.clone()).unwrap(),
+            (PathBuf::from("b"), m)
+        );
+        let err = run_defaults_from(&dir, None, None).unwrap_err().to_string();
+        assert!(err.contains("no [run] opponent"), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

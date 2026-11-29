@@ -180,7 +180,7 @@ mod tests {
     use super::*;
     use ibc_engine::{Map, Ruleset};
 
-    const MAP: &str = include_str!("../../../../maps/crossfire.ibcmap");
+    const MAP: &str = include_str!("../../../../../maps/crossfire.ibcmap");
 
     #[test]
     fn hides_unseen_enemies_and_enemy_secrets() {

@@ -1,6 +1,6 @@
 //! `ibc run-batch`: many matches on worker threads. Two front ends:
 //!
-//! * a text manifest (`botA botB map seed outdir` per line) with human-readable output, and
+//! * a text manifest (`botA botB [map] seed outdir` per line) with human-readable output, and
 //! * `--jsonl`: jobs as JSON lines on stdin, machine events as JSON lines on stdout (see docs/JOBS.md).
 
 use crate::job::{execute, resolve_bot, result_line, wasm_bot, BotInput, JobSpec};
@@ -52,6 +52,16 @@ fn execute_guarded(job: &JobSpec) -> Result<crate::job::JobResult> {
 
 // ---- text manifest ----
 
+/// The fields of a manifest line, as (bot A, bot B, map, seed, out dir): a line without a map has four.
+/// `None` for a line with another number of fields.
+fn fields<'a>(f: &[&'a str]) -> Option<(&'a str, &'a str, Option<&'a str>, &'a str, &'a str)> {
+    match *f {
+        [a, b, map, seed, out_dir] => Some((a, b, Some(map), seed, out_dir)),
+        [a, b, seed, out_dir] => Some((a, b, None, seed, out_dir)),
+        _ => None,
+    }
+}
+
 pub fn run_manifest(manifest: &Path, jobs: usize) -> Result<()> {
     let text = std::fs::read_to_string(manifest).with_context(|| format!("reading {}", manifest.display()))?;
     let base = manifest.parent().unwrap_or(Path::new("."));
@@ -66,10 +76,10 @@ pub fn run_manifest(manifest: &Path, jobs: usize) -> Result<()> {
             continue;
         }
         let f: Vec<&str> = line.split_whitespace().collect();
-        if f.len() != 5 {
-            bail!("{}:{}: expected `botA botB map seed outdir`, got {} fields", manifest.display(), i + 1, f.len());
-        }
-        let seed: u64 = f[3].parse().map_err(|_| anyhow!("{}:{}: bad seed {:?}", manifest.display(), i + 1, f[3]))?;
+        let Some((bot_a, bot_b, map, seed, out_dir)) = fields(&f) else {
+            bail!("{}:{}: expected `botA botB [map] seed outdir`, got {} fields", manifest.display(), i + 1, f.len());
+        };
+        let seed: u64 = seed.parse().map_err(|_| anyhow!("{}:{}: bad seed {seed:?}", manifest.display(), i + 1))?;
         let mut bot = |arg: &str| -> Result<BotInput> {
             let path = at(arg);
             if let Some(b) = bots.get(&path) {
@@ -80,11 +90,11 @@ pub fn run_manifest(manifest: &Path, jobs: usize) -> Result<()> {
             Ok(b)
         };
         specs.push(JobSpec {
-            bot_a: bot(f[0])?,
-            bot_b: bot(f[1])?,
-            map: at(f[2]),
+            bot_a: bot(bot_a)?,
+            bot_b: bot(bot_b)?,
+            map: map.map(at),
             seed,
-            out_dir: at(f[4]),
+            out_dir: at(out_dir),
             max_ticks: None,
             frames: false,
         });
@@ -124,7 +134,9 @@ struct JsonJob {
     id: Value,
     bot_a: PathBuf,
     bot_b: PathBuf,
-    map: PathBuf,
+    /// Left out for a match without a scenario.
+    #[serde(default)]
+    map: Option<PathBuf>,
     seed: u64,
     out_dir: PathBuf,
     /// Language of each bot, for its `[[language]]` row; default: what the module says.
@@ -238,4 +250,27 @@ pub fn run_jsonl(jobs: usize) -> Result<()> {
     pool(jobs, rx, run_json_job);
     let _ = reader.join();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_manifest_line_may_leave_out_the_map() {
+        assert_eq!(fields(&["a", "b", "m", "1", "o"]), Some(("a", "b", Some("m"), "1", "o")));
+        assert_eq!(fields(&["a", "b", "1", "o"]), Some(("a", "b", None, "1", "o")));
+        assert_eq!(fields(&["a", "b", "1"]), None);
+        assert_eq!(fields(&["a", "b", "m", "1", "o", "x"]), None);
+    }
+
+    #[test]
+    fn a_json_job_may_leave_out_the_map() {
+        let job = |map: &str| {
+            let line = format!(r#"{{"id": 1, "bot_a": "a", "bot_b": "b", {map}"seed": 1, "out_dir": "o"}}"#);
+            serde_json::from_str::<JsonJob>(&line).unwrap()
+        };
+        assert_eq!(job("").map, None);
+        assert_eq!(job(r#""map": "m", "#).map, Some(PathBuf::from("m")));
+    }
 }
