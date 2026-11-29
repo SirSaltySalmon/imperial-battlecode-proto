@@ -8,6 +8,7 @@ attackers-vs-defenders tactical shooter in which every unit runs its own bot.
 - What bots see and do: [docs/ABI.md](docs/ABI.md)
 - How matches are dispatched to workers: [docs/JOBS.md](docs/JOBS.md)
 - Signing in, submitting and scrimming from the command line: [docs/CLI.md](docs/CLI.md)
+- Putting another game on the platform: [docs/FORKING.md](docs/FORKING.md)
 - Working conventions (people and agents): [CLAUDE.md](CLAUDE.md)
 - What is left to do: [docs/TODO.md](docs/TODO.md)
 
@@ -42,3 +43,7 @@ bash tools/webstack_full.sh [--no-build]
 Bots are WebAssembly modules metered by Wasmtime fuel, so a match is a pure function of (engine version, ruleset,
 map, bots, seed) and gives the same result on any machine. That makes match jobs idempotent, cacheable and
 verifiable, which is what lets one coordinator hand work to any mix of owned and rented machines.
+
+The code is in three directories: `platform/` (the game-free crates: runner, replays, coordinator, worker,
+ratings), `game/` (the shooter: engine, bot ABI, native harness, tools) and `apps/` (the `ibc` and
+`ibc-coordinator` binaries, which put the game on the platform).
