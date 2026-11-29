@@ -348,7 +348,7 @@ async function start(): Promise<void> {
   palette = applyTheme("dark");
   setup = await api.setup();
   if (typeof setup.first_unit !== "number" || typeof setup.team_size !== "number") {
-    throw new Error("this ibc is older than its page: reinstall it (cargo install --path crates/cli) and restart");
+    throw new Error("this ibc is older than its page: reinstall it (cargo install --path apps/cli) and restart");
   }
   map = parseMap(setup.map_text);
   rules = rulesFor(setup.rules);

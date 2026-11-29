@@ -38,11 +38,9 @@ function numbers(raw: unknown): Record<string, number> {
   return out;
 }
 
-/** The tables of the engine's rules export, or `null` for an engine build that does not export them. */
-export function parseShopRules(raw: unknown): ShopRules | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const r = raw as Record<string, unknown>;
-  if (!Array.isArray(r.weapon_rules)) return null;
+/** The tables of the engine's rules export. */
+export function parseShopRules(raw: unknown): ShopRules {
+  const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   return {
     weapons: records(r.weapon_rules),
     abilities: records(r.ability_rules),
@@ -59,7 +57,7 @@ export const nameOf = (list: RuleRecord[], id: number, none = "none"): string =>
 export const num = (r: RuleRecord | undefined, field: string): number | undefined =>
   typeof r?.[field] === "number" ? (r[field] as number) : undefined;
 
-/** `EFFECT_*` ids of `crates/abi` (an ability's `effect`, an effect's `kind` in frames). */
+/** `EFFECT_*` ids of `game/abi` (an ability's `effect`, an effect's `kind` in frames). */
 export const EFFECT_NAMES: Record<number, string> = {
   1: "smoke",
   2: "fire",
@@ -74,7 +72,7 @@ export const EFFECT_NAMES: Record<number, string> = {
   11: "concussion",
 };
 
-/** `ITEM_KIND_*` ids of `crates/abi`. */
+/** `ITEM_KIND_*` ids of `game/abi`. */
 export const ITEM_KINDS: Record<number, string> = { 1: "weapon", 2: "armour", 3: "ability charge", 4: "defuse kit" };
 export const ITEM_KIND_WEAPON = 1;
 export const ITEM_KIND_ARMOR = 2;

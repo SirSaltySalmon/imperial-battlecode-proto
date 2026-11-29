@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type Match, type Pairing } from "../src/api";
 import {
   cellText,
+  checkTournamentGames,
   checkTournamentMaps,
   decidedText,
   errorText,
@@ -18,6 +19,7 @@ import {
   seriesScoreText,
   splitList,
   tierLabel,
+  tournamentFacts,
   viewerHref,
   replayPath,
 } from "../src/format";
@@ -47,19 +49,19 @@ const match = (over: Partial<Match> = {}): Match => ({
 const pairing = (over: Partial<Pairing> = {}): Pairing => ({
   a: "t1",
   b: "t2",
+  a_name: "Alpha",
+  b_name: "Beta",
+  state: "done",
   seed_a: 1,
   seed_b: 8,
-  maps_won: [1, 1],
-  rounds_won: [20, 20],
+  games_won: [1, 1],
+  score: [20, 20],
   winner: "t1",
   decided_by: "seed",
   ...over,
 });
 
 describe("errors as text", () => {
-  it("says not available yet for missing endpoints", () => {
-    expect(errorText(new ApiError(404, "", "HTTP 404", null))).toMatch(/not available yet/i);
-  });
   it("gives the retry time of a 429", () => {
     expect(errorText(new ApiError(429, "rate_limited", "Too many uploads.", 125))).toBe(
       "Too many uploads. Try again in 3 min.",
@@ -138,23 +140,37 @@ describe("series", () => {
 describe("brackets", () => {
   it("flags seed decisions and says how a pairing was decided", () => {
     expect(isFlagged(pairing())).toBe(true);
-    expect(isFlagged(pairing({ decided_by: "maps" }))).toBe(false);
-    expect(decidedText(pairing({ decided_by: "maps", maps_won: [2, 1] }))).toBe("maps 2–1");
-    expect(decidedText(pairing({ decided_by: "rounds" }))).toBe("rounds 20–20");
+    expect(isFlagged(pairing({ decided_by: "games" }))).toBe(false);
+    expect(decidedText(pairing({ decided_by: "games", games_won: [2, 1] }))).toBe("games 2–1");
+    expect(decidedText(pairing({ decided_by: "score", score: [25, 24] }))).toBe("score 25–24");
+    expect(decidedText(pairing())).toBe("higher seed (level on games and score)");
     expect(decidedText(pairing({ decided_by: null }))).toBe("");
   });
   it("names sides", () => {
-    expect(pairingSide(pairing({ a_name: "Alpha" }), "a")).toBe("Alpha");
-    expect(pairingSide(pairing(), "b")).toBe("t2");
-    expect(pairingSide(pairing({ b: null }), "b")).toBe("bye");
-    expect(pairingSide(pairing({ b: null, state: "bye" }), "b")).toBe("bye");
-    expect(pairingSide(pairing({ b: null, state: "waiting" }), "b")).toBe("to be decided");
+    expect(pairingSide(pairing(), "a")).toBe("Alpha");
+    expect(pairingSide(pairing(), "b")).toBe("Beta");
+    expect(pairingSide(pairing({ b: null, b_name: null, state: "bye" }), "b")).toBe("bye");
+    expect(pairingSide(pairing({ b: null, b_name: null, state: "waiting" }), "b")).toBe("to be decided");
   });
   it("wants an odd map count", () => {
     expect(checkTournamentMaps([])).not.toBeNull();
     expect(checkTournamentMaps(["a", "b"])).toMatch(/odd/);
     expect(checkTournamentMaps(["a", "b", "c"])).toBeNull();
     expect(splitList("a, b ,, c")).toEqual(["a", "b", "c"]);
+  });
+  it("wants an odd, whole number of games where there are no maps", () => {
+    expect(checkTournamentGames(3)).toBeNull();
+    expect(checkTournamentGames(1)).toBeNull();
+    expect(checkTournamentGames(4)).toMatch(/odd/);
+    expect(checkTournamentGames(0)).not.toBeNull();
+    expect(checkTournamentGames(2.5)).not.toBeNull();
+    expect(checkTournamentGames(Number(""))).not.toBeNull();
+  });
+  it("describes a tournament, with a maps part only when there are maps to show", () => {
+    const t = { format: "single" as const, status: "running", games: 3, maps: ["a", "b", "c"] };
+    expect(tournamentFacts(t)).toBe("single elimination · running · 3 games per pairing · maps: a, b, c");
+    expect(tournamentFacts({ ...t, maps: [] })).toBe("single elimination · running · 3 games per pairing");
+    expect(tournamentFacts({ ...t, maps: null, games: 1 })).toBe("single elimination · running · 1 game per pairing");
   });
 });
 

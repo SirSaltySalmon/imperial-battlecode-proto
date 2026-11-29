@@ -1,6 +1,7 @@
 //! Repository tasks, run as `cargo xtask <task>` (alias in `.cargo/config.toml`).
 
 mod check;
+mod deps;
 mod dist;
 mod dist_contents;
 mod distribution;
@@ -13,7 +14,9 @@ mod util;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: cargo xtask <task>
-  check [fmt] [clippy] [test] [--exclude <pkg>]... [--strict]       what CI runs on every PR
+  check [deps] [fmt] [clippy] [test]                              what CI runs on every PR
+        [--exclude <pkg>]... [--strict]
+  deps                                                            platform crates depend on platform/ only (deps.rs)
   golden record|verify [--native] [--wasm] [--no-fresh]           golden determinism (fixtures/golden)
   engine-wasm [--require-node] [replay.ibcr ...]                  build the browser engine, compare it with native
   dist --target <triple> [--builder cargo|zigbuild|cross]         release archive + distribution.json in dist/
@@ -29,6 +32,7 @@ fn main() -> ExitCode {
     let rest = args.get(1..).unwrap_or_default();
     let result = match args.first().map(String::as_str) {
         Some("check") => check::main(rest),
+        Some("deps") => deps::main(rest),
         Some("golden") => golden::main(rest),
         Some("engine-wasm") => engine_wasm::main(rest),
         Some("dist") => dist::main(rest),

@@ -7,12 +7,10 @@
 import type { Header } from "./types";
 
 export const MAGIC = "IBCR";
-export const FORMAT_VERSION = 2;
-/** Oldest format whose header line this reader understands; the engine build for the replay decides the rest. */
-export const OLDEST_FORMAT_VERSION = 1;
+/** The one format this viewer reads (docs/REPLAY.md). */
+export const FORMAT_VERSION = 3;
 
 export interface Container {
-  formatVersion: number;
   /** The raw deflate stream after the 8-byte prefix. */
   deflated: Uint8Array;
 }
@@ -22,12 +20,11 @@ export function parseContainer(bytes: Uint8Array): Container {
     throw new Error("not an .ibcr replay (bad magic)");
   }
   const formatVersion = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true);
-  if (formatVersion < OLDEST_FORMAT_VERSION || formatVersion > FORMAT_VERSION) {
-    throw new Error(
-      `unsupported replay format version ${formatVersion} (this viewer reads ${OLDEST_FORMAT_VERSION} to ${FORMAT_VERSION})`,
-    );
+  if (formatVersion !== FORMAT_VERSION) {
+    const hint = formatVersion < FORMAT_VERSION ? "; re-run the match to record a new one" : "";
+    throw new Error(`unsupported replay format version ${formatVersion} (this viewer reads ${FORMAT_VERSION})${hint}`);
   }
-  return { formatVersion, deflated: bytes.subarray(8) };
+  return { deflated: bytes.subarray(8) };
 }
 
 /**
@@ -44,8 +41,8 @@ export function parseHeaderJson(text: string): Header {
   if (typeof raw !== "object" || raw === null || typeof raw.engine_version !== "string") {
     throw new Error("replay header is invalid: no engine_version");
   }
-  if (typeof raw.map_text !== "string") throw new Error("replay header is invalid: no map_text");
-  // A quote inside a JSON string is written `\"`, so this pattern cannot match inside `map_text` or a bot
+  if (typeof raw.scenario !== "string") throw new Error("replay header is invalid: no scenario");
+  // A quote inside a JSON string is written `\"`, so this pattern cannot match inside `scenario` or a bot
   // name: it only finds the real key.
   const seed = /(?:^\{|,)"seed":(\d+)/.exec(text);
   return { ...(raw as unknown as Header), seed: seed ? seed[1] : String(raw.seed ?? "0") };

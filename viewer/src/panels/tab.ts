@@ -3,7 +3,7 @@
 // state, so this shows what neither team could see of the other during the match.
 
 import { stateTags, unitLabel } from "../draw-units";
-import { S_HAS_CHARGE, S_HAS_KIT, type Frame, type Header, type LoadoutFrame, type UnitFrame } from "../types";
+import { S_HAS_CHARGE, type Frame, type Header, type LoadoutFrame } from "../types";
 import { el } from "../ui";
 import { weaponName, type ViewRules } from "../vision";
 import { describeRound, historyAt, teamClass, teamLetter, teamName, type RoundResult } from "./history";
@@ -35,18 +35,17 @@ export interface TabUnit {
   armor: number;
   credits: number;
   weapons: TabWeapon[];
-  /** Empty when the engine build does not export loadouts. */
+  /** Empty without the rule tables. */
   abilities: TabAbility[];
   defuseKit: boolean;
   carriesCharge: boolean;
   kills: number;
   deaths: number;
-  damage?: number;
+  damage: number;
   tags: string[];
 }
 
-function weapons(u: UnitFrame, lo: LoadoutFrame | undefined, shop: ShopRules | null, view: ViewRules): TabWeapon[] {
-  if (!lo) return [{ name: weaponName(view, u.weapon), ammo: u.ammo, inHand: true }];
+function weapons(lo: LoadoutFrame, shop: ShopRules | null, view: ViewRules): TabWeapon[] {
   const out: TabWeapon[] = [];
   lo.weapons.forEach((id, slot) => {
     if (id < 0) return;
@@ -56,9 +55,9 @@ function weapons(u: UnitFrame, lo: LoadoutFrame | undefined, shop: ShopRules | n
   return out;
 }
 
-function abilities(kitId: number, lo: LoadoutFrame | undefined, shop: ShopRules | null): TabAbility[] {
+function abilities(kitId: number, lo: LoadoutFrame, shop: ShopRules | null): TabAbility[] {
   const kit = shop ? byId(shop.kits, kitId) : undefined;
-  if (!lo || !shop || !Array.isArray(kit?.abilities)) return [];
+  if (!shop || !Array.isArray(kit?.abilities)) return [];
   const out: TabAbility[] = [];
   (kit.abilities as unknown[]).forEach((raw, slot) => {
     const id = Number(raw);
@@ -73,12 +72,13 @@ function abilities(kitId: number, lo: LoadoutFrame | undefined, shop: ShopRules 
   return out;
 }
 
-/** One row per unit, team A first, from a frame (and its loadouts when the engine build exports them). */
+/** One row per unit, team A first, from a frame of the engine module, which carries every unit's loadout. */
 export function tabUnits(frame: Frame, shop: ShopRules | null, view: ViewRules, teamSize: number): TabUnit[] {
   return [...frame.units]
     .sort((a, b) => a.team - b.team || a.id - b.id)
     .map((u) => {
       const lo = frame.loadout?.find((l) => l.id === u.id);
+      if (!lo) throw new Error(`frame ${frame.tick} has no loadout for unit ${u.id}`);
       const kit = shop ? byId(shop.kits, u.kit) : undefined;
       return {
         id: u.id,
@@ -90,13 +90,13 @@ export function tabUnits(frame: Frame, shop: ShopRules | null, view: ViewRules, 
         maxHp: num(kit, "hp") ?? view.max_hp,
         armor: u.armor,
         credits: u.credits,
-        weapons: weapons(u, lo, shop, view),
+        weapons: weapons(lo, shop, view),
         abilities: abilities(u.kit, lo, shop),
-        defuseKit: lo ? lo.has_kit : (u.state & S_HAS_KIT) !== 0,
+        defuseKit: lo.has_kit,
         carriesCharge: u.alive && (u.state & S_HAS_CHARGE) !== 0,
         kills: u.kills,
         deaths: u.deaths,
-        damage: lo?.damage,
+        damage: lo.damage,
         tags: u.alive ? stateTags(u) : [],
       };
     });
@@ -117,7 +117,7 @@ export function tabCells(t: TabUnit): string[] {
       .join("  ") || "-",
     gear || "-",
     String(t.credits),
-    `${t.kills} / ${t.deaths}${t.damage !== undefined ? ` · ${t.damage} dmg` : ""}`,
+    `${t.kills} / ${t.deaths} · ${t.damage} dmg`,
   ];
 }
 

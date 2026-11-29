@@ -1,0 +1,20 @@
+[package]
+name = "ibc-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Replay container (.ibcr), match summary and replay verification for Imperial Battlecode."
+
+[dependencies]
+ibc-game = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+miniz_oxide = "0.8"
+sha2 = "0.10"
+# Reads what a module says about its language (`detect_languages`); no validation, no wasmtime.
+wasmparser = { version = "0.263", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# The tests record and verify a game of their own, so the platform's tests need no real game. The shooter's
+# inputs in a replay are tested where the two meet, in ibc-cli's game/cli/tests/shooter_replay.rs.
+ibc-testgame = { workspace = true }

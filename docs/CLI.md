@@ -45,6 +45,28 @@ server (CI, several accounts).
 | `ibc replay download MATCH_ID [-o FILE] [--view public\|team]` | Saves the replay (default `out/replays/<MATCH_ID>.ibcr`) and reads its header. Then `ibc replay verify FILE` or `ibc view FILE`. |
 | `ibc maps pull [--dir maps] [--all]` | Writes the platform's map pool as `<dir>/<name>.ibcmap`, checking each file's sha256 against the list. Files are only created or replaced under pool names; your own maps are never deleted. `--all` includes maps retired from the pool. |
 
+## Local matches and the map
+
+`ibc run BOT_A [BOT_B] [--map FILE]` plays one match on this machine; `ibc run-batch` plays many (docs/JOBS.md,
+part A). The map is the scenario the game is played in, and it is optional throughout, as on the platform:
+
+| Command | Without a map |
+|---|---|
+| `ibc run` | `--map`, else `[run] map` of the workspace's `ibc.toml`, else none |
+| `ibc run-batch MANIFEST` | a line has four fields, `botA botB seed outdir`, instead of `botA botB map seed outdir` |
+| `ibc run-batch --jsonl` | the job leaves out `"map"` |
+
+A match without a map hands the game an empty scenario (a map file given is never empty: an empty one is an
+error of its own). This game is always played on a map, so it refuses such a match with `no map given: every
+match of this game is played on a map`. `ibc run` says so before it builds any bot and exits 1; `run-batch`
+reports it as that job's failure (`FAILED`, or the `failed` event of `--jsonl`), like any match that cannot
+run.
+
+The commands and files that belong to this game rather than to the platform (`ibc play`, the map editor of
+`ibc view --editor`, the SDKs, maps and docs that `ibc init` writes, the templates of `ibc new`, the game's
+lines of `ibc version`) all come from one directory, `game/cli/`, through its `mod.rs`: the CLI's game module,
+which `apps/cli` compiles in (`docs/FORKING.md` lists what it provides).
+
 ## Debug builds and bot output
 
 `ibc build --debug BOT_DIR` builds without optimisation and keeps debug info: cargo's `dev` profile for Rust,
@@ -88,9 +110,9 @@ progress (the device code prompt, "building…", notes) goes to stderr. The shap
 | any failure | `{error, message, status, retry_after}` |
 
 **Errors.** A failure prints the server's `{error, message}` (on stderr, or as the JSON above). `error` is the
-server's code (`bad_request`, `invalid_wasm`, `quota_exceeded`, `rate_limited`, …) or a local one: `usage`,
-`auth_required`, `network`, `endpoint_missing` (the server is older than this `ibc` and lacks the endpoint),
-`bad_response`, `build_failed`, `error`.
+server's code (`bad_request`, `invalid_wasm`, `quota_exceeded`, `rate_limited`, …), `http_<status>` for an
+answer without one, or a local one: `usage`, `auth_required`, `network`, `bad_response`, `build_failed`,
+`error`.
 
 **Rate limits.** A 429 prints how long to wait (from `Retry-After`, or the body's `retry_after`). Add `--wait` to
 sleep that long and retry once (up to an hour).

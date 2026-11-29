@@ -2,12 +2,13 @@
 
 Two layers. A **worker** leases match jobs from the **coordinator** over HTTPS (part B) and executes them
 by feeding a local `ibc run-batch --jsonl` process (part A). A match is a pure function of
-`(patch, map, bot A, bot B, seed)`, so any two honest workers produce byte-identical replays.
+`(patch, map, bot A, bot B, seed)` (no map for a game played without one), so any two honest workers
+produce byte-identical replays.
 
 Accounts, sessions, teams of users and the credentials team routes accept are in
 [`docs/api/auth.md`](api/auth.md).
 
-## A. `ibc run-batch --jsonl` (implemented in `crates/cli/src/batch.rs`)
+## A. `ibc run-batch --jsonl` (implemented in `apps/cli/src/batch.rs`)
 
 ```
 ibc run-batch --jsonl [--jobs N]        # N parallel matches, default = number of cores
@@ -20,7 +21,7 @@ buffered, so a feeder gets back-pressure; the process may be kept alive and fed 
 |---|---|---|
 | `id` | any JSON value | echoed unchanged in every event of the job |
 | `bot_a`, `bot_b` | string | path of a `.wasm` file (team A, team B). Directories are not built in this mode |
-| `map` | string | path of a `.ibcmap` file |
+| `map` | string, optional | path of a `.ibcmap` file. A worker leaves it out for a job without a map (part B); a runner that needs one fails such a line |
 | `seed` | u64 | |
 | `out_dir` | string | created if missing; receives `replay.ibcr`, `summary.json`, `team-a.log`, `team-b.log` |
 | `language_a`, `language_b` | string, optional | the bot's language, which picks its `[[language]]` row of the ruleset (fuel and memory multipliers). Default: what the module says (`ibc.language` or `producers` section), else `default` |
@@ -45,7 +46,7 @@ jobs interleave; per job the order is `started` then exactly one of `finished` /
 - A line that is not a valid job produces `failed` with the line's `id` (or `null`) and no `started`.
 - **stderr**: free-form logs. **Exit code**: 0 at EOF, whatever the job results were.
 
-The text form `ibc run-batch <manifest> [--jobs N]` takes `botA botB map seed outdir` per line (`#`
+The text form `ibc run-batch <manifest> [--jobs N]` takes `botA botB [map] seed outdir` per line (`#`
 comments, paths relative to the manifest, bots may be directories), prints human-readable lines and exits 1
 if any match failed.
 
@@ -58,10 +59,6 @@ values are 64 lower-case hex digits. Every request except `register` carries
 (lease lost: wrong or expired `lease_token`, or an upload without a lease; the worker must drop the job),
 429/503 (retry with exponential backoff, 1 s doubling to 60 s, with jitter).
 
-**Revision 1.1** (marked *1.1* below) only adds optional fields and one endpoint; peers of either revision
-interoperate. A 1.1 coordinator uses the summary's `outcome` when a 1.0 worker sends none; a 1.1 worker whose
-`release` gets a 404 from a 1.0 coordinator sends `fail` with `retryable: true` instead.
-
 ### Endpoints
 
 | | request body | 200 response |
@@ -71,7 +68,7 @@ interoperate. A 1.1 coordinator uses the summary's `outcome` when a 1.0 worker s
 | `POST /v1/jobs/{job_id}/heartbeat` | `{lease_token}` | `{lease_expires_at, lease_secs}` |
 | `POST /v1/jobs/{job_id}/complete` | `{lease_token, result: Result}` | `{}` |
 | `POST /v1/jobs/{job_id}/fail` | `{lease_token, error: string, retryable: bool, code?: string}` | `{}` |
-| `POST /v1/jobs/{job_id}/release` *1.1* | `{lease_token, reason: string}` | `{}` |
+| `POST /v1/jobs/{job_id}/release` | `{lease_token, reason: string}` | `{}` |
 | `GET /v1/blobs/{sha256}` | | raw bytes (`application/octet-stream`) |
 | `PUT /v1/blobs/{sha256}` | raw bytes | `{}` (201 if new, 200 if it already existed) |
 
@@ -90,32 +87,32 @@ most `max` jobs, or with `{"jobs": []}` after `min(wait_ms, 25000)` ms. The work
 ```json
 Job = {
   "job_id": "string", "lease_token": "string", "lease_expires_at": "2026-01-01T00:00:00Z",
-  "lease_secs": 180,           // 1.1, optional: the lease length this coordinator grants
+  "lease_secs": 180,           // the lease length this coordinator grants
   "kind": "match",
   "patch": {"engine": "0.1.0", "ruleset_hash": "<16 hex>", "wasmtime": "51.0.0"},
   "bot_a": {"sha256": "...", "language": "rust"},   // language optional; "fuel_mult" optional override
   "bot_b": {"sha256": "...", "language": "cpp"},
-  "map": {"sha256": "..."},
+  "map": {"sha256": "..."},    // absent for a game played without one ("Matches without a map")
   "seed": 12345,
   "max_ticks": 3000,           // optional
-  "runner_blobs": {"linux-x86_64": "<sha256>"}   // 1.1, optional, see "Runner blobs"
+  "runner_blobs": {"linux-x86_64": "<sha256>"}   // optional, see "Runner blobs"
 }
 Result = {"winner": 0 | 1 | null,
-          "outcome": "a" | "b" | "draw" | "unfinished",   // 1.1; the coordinator falls back to summary.outcome
+          "outcome": "a" | "b" | "draw" | "unfinished",
           "score": [int, int], "ticks": int,
           "replay_sha256": "...", "summary": { ...contents of summary.json... },
-          "wall_ms": int}                                 // 1.1, optional: the runner's wall_ms
+          "wall_ms": int}                                 // the runner's wall_ms
 ```
 
 `seed` is an unsigned 64-bit integer written as a JSON number; implementations must parse it without
 going through a double. Unknown fields must be ignored; a job of an unknown `kind` is given back with
-`release` (another worker may know it; a 1.0 worker `fail`s it with `retryable: true`).
+`release` (another worker may know it).
 
 `outcome` is what the ladder is rated from: `winner` is `null` both for a draw and for a match stopped at
 `max_ticks` (`"unfinished"`), and an unfinished game must not be rated as a draw. It must agree with
 `winner` (`"a"` with 0, `"b"` with 1, `"draw"`/`"unfinished"` with `null`); the coordinator rejects (400) a
-result where it does not. `wall_ms` is not part of the match's determinism (it is not compared); the
-coordinator uses it to size ranked batches to the fleet.
+result without it or where it does not. `wall_ms` is not part of the match's determinism (it is not
+compared); the coordinator uses it to size ranked batches to the fleet.
 
 `blobs`: a worker reads only what a job it holds a live lease on names: `bot_a`, `bot_b`, `map` and the
 `runner_blobs` sent with the lease (even if the organisers replace them meanwhile). Any other hash is 403,
@@ -134,12 +131,12 @@ workers, so an idle fleet keeps playing; a per-team series cap bounds how much.
 1. `patch` must equal the worker's own `ibc version --json` (`engine`, `ruleset_hash`, `wasmtime`), or a
    side-by-side runner's. If not: `release` with `reason: "patch mismatch"`. Never run a job on a different
    patch.
-2. Fetch `bot_a`, `bot_b` and `map` with `GET /v1/blobs/{sha256}` (cache by hash; verify the hash of what
-   was received). A 404 is `fail` with `retryable: false`; a 403 (the lease is no longer held) is `fail`
-   with `retryable: true`.
+2. Fetch `bot_a`, `bot_b` and `map` (if the job has one) with `GET /v1/blobs/{sha256}` (cache by hash;
+   verify the hash of what was received). A 404 is `fail` with `retryable: false`; a 403 (the lease is no
+   longer held) is `fail` with `retryable: true`.
 3. Run it (`run-batch --jsonl`, mapping `language` to `language_a/b` and `fuel_mult`, when present, to
    `fuel_mult_a/b`), sending `heartbeat` six times per
-   lease: every `lease_secs / 6` (30 s for 180 s). A worker that got no `lease_secs` assumes 180 s.
+   lease: every `lease_secs / 6` (30 s for 180 s).
 4. On `finished`: `PUT /v1/blobs/{replay_sha256}` with the replay bytes, then `complete`. The coordinator
    rejects (400) a blob whose content does not hash to the path, and a `complete` whose replay blob is absent.
    A 409 on the `PUT` means the worker holds no lease any more: drop the job.
@@ -158,10 +155,10 @@ workers, so an idle fleet keeps playing; a per-team series cap bounds how much.
   lease expires returns to the queue. A 409 on heartbeat means it was reassigned: stop work.
 - An **attempt** is one lease. After **3 attempts** that ended in expiry or `retryable: true`, or after one
   `retryable: false`, the job goes to the **dead-letter** list for a human; it is never retried silently.
-- *1.1* **Timeouts.** A match is deterministic, so a timeout is likely to repeat wherever it runs: a job is
+- **Timeouts.** A match is deterministic, so a timeout is likely to repeat wherever it runs: a job is
   dead-lettered on its **second** `code: "timeout"` failure (the first is retried, on another worker, in
   case the first machine was overloaded) instead of burning every attempt. Other `code` values are ignored.
-- *1.1* **Release** ("not for me") returns a leased job to the queue **without counting the attempt**: the
+- **Release** ("not for me") returns a leased job to the queue **without counting the attempt**: the
   job is fine, this worker cannot serve it (another patch, an unknown kind) or is going away. A job no fleet
   worker can serve therefore waits in the queue (visible in the queue-age metric) instead of dying.
 - **Retry grace.** A job that was failed with `retryable: true` or released is not handed back to the same
@@ -172,15 +169,33 @@ workers, so an idle fleet keeps playing; a per-team series cap bounds how much.
 - **Idempotency key** of a match job: `sha256(engine "\n" ruleset_hash "\n" wasmtime "\n" map.sha256 "\n"
   bot_a.sha256 "\n" bot_a.fuel_mult "\n" bot_a.language "\n" bot_b.sha256 "\n" bot_b.fuel_mult "\n"
   bot_b.language "\n" seed "\n" max_ticks-or-empty)`, numbers in shortest decimal form, an absent field
-  empty. Submitting a job whose key already exists returns the existing job (and
-  its result if done) instead of queueing a second one. Team order matters: A-vs-B and B-vs-A are different.
+  empty (so a job without a map has an empty `map.sha256` line). Submitting a job whose key already exists
+  returns the existing job (and its result if done) instead of queueing a second one. Team order matters:
+  A-vs-B and B-vs-A are different.
 - **Priority classes**: `tournament` (0) > `ranked` (1) > `unranked` (2) > `bench` (3). `lease` hands out
   the lowest class number first, oldest job first within a class. No pre-emption of running jobs.
 - **Aging**: a queued job is promoted one class for every **10 min** (suggested) it has waited, but never
   into `tournament`: tournament jobs always go first, while ranked, unranked and bench cannot starve one
   another behind a permanently busy higher class.
 
-### Runner blobs (1.1, optional)
+### Matches without a map
+
+`map` is optional, so a fork can run games that are played without maps. The coordinator's `scenarios`
+setting (`--scenarios`, `IBC_SCENARIOS`) says which:
+
+- `required` (default, the shooter): every series takes its maps from the pool, 409 `no_maps` while it is
+  empty, and `POST /v1/admin/jobs` needs a `map`.
+- `none`: ranked series, placement series, organiser series and scrims are planned without looking at the
+  pool and their jobs carry no `map`; a scrim that names `maps` is a 400; `POST /v1/admin/jobs` takes a job
+  without one. Matches show `"map": null` (`docs/api/league.md`). Map uploads and `GET /v1/maps` still
+  work. A tournament names its games per pairing instead of maps (`docs/api/tournaments.md`).
+  `GET /v1/config` tells clients which setting is in force.
+
+A job without a map on a runner that needs one is dead-lettered on its first lease: the shooter's `ibc` runs
+it and reports it `failed` (`no map given`), which is bad input, `retryable: false`. So the patch's runner
+must be the mapless game's.
+
+### Runner blobs (optional)
 
 The organisers may upload an `ibc` binary of a patch as a blob and register it for that patch, per platform
 (`"<os>-<arch>"` as Rust names them: `linux-x86_64`, `windows-x86_64`, `macos-aarch64`). Jobs of the patch
@@ -231,9 +246,9 @@ and a `fuel_mult` parameter is refused. The answer shows the row (`fuel_mult`, `
 the submission's language, not a multiplier: the runner applies the row of the job's patch, so a balance
 patch that changes a row applies to every submission at once. The upload check caps a module's initial
 memory at `memory_bytes` times its language's memory multiplier, from the coordinator's own build of the
-ruleset, which ships with the patch's runner (docs/release.md). The coordinator had a `--language
-name=mult` flag before the table existed; it is gone, since a multiplier outside the ruleset would make a
-ladder match differ from the same match run locally. The coordinator also reads what the module says about itself: an `ibc.language`
+ruleset, which ships with the patch's runner (docs/release.md). A submission has no other source of
+multipliers: one outside the ruleset would make a ladder match differ from the same match run locally. The
+coordinator also reads what the module says about itself: an `ibc.language`
 custom section (UTF-8 language name, for toolchains to embed), or else the `producers` section (`language`
 Rust, C or C++; `processed-by` rustc or clang). If the module names languages and the declared one is not
 among them, the upload is a 400 `language_mismatch`; without `?language=` a module naming exactly one

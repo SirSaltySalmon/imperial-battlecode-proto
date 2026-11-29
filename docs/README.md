@@ -11,6 +11,7 @@ Start with the glossary: every page uses its words in exactly its sense.
 | [rules/combat.md](rules/combat.md), [rules/economy.md](rules/economy.md), [rules/abilities.md](rules/abilities.md) | Mechanics in detail, with formulas and worked examples |
 | [ABI.md](ABI.md) | What bots see and do: the conventions of the bot ABI |
 | [JOBS.md](JOBS.md) | How matches are dispatched to workers |
+| [FORKING.md](FORKING.md) | Making another game on this platform: what to delete, what to implement, how to check |
 | [release.md](release.md) | What a patch is and how one ships |
 | [maps.md](maps.md) | The map pool and the map format |
 | [hillclimb.md](hillclimb.md) | Measuring balance with `ibc-bench` |
@@ -27,5 +28,5 @@ a source leaves them stale (`cargo xtask docs --check`).
 | Page | Generated from |
 |---|---|
 | [generated/rules.md](generated/rules.md) | `rules/*.toml` through the engine's ruleset loader: every number, with the ruleset hash |
-| [generated/abi.md](generated/abi.md) | `crates/abi/src/lib.rs`: every id and constant, every record with offsets and sizes |
+| [generated/abi.md](generated/abi.md) | `game/abi/src/lib.rs`: every id and constant, every record with offsets and sizes |
 | [generated/llm.md](generated/llm.md) | One file for AI agents: the glossary, the rules, the ABI, both generated pages and a Rust SDK quick reference |

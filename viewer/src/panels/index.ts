@@ -55,13 +55,13 @@ export class Panels {
     this.buy = new BuyMenu(roots.buy);
     this.tab = new TeamTab(roots.tab);
     this.feed = new KillFeed(roots.feed);
-    this.buy.setRules(null, false);
+    this.buy.setRules(null);
   }
 
   load(m: PanelMatch, stripRoot: HTMLElement): void {
-    const shop: ShopRules | null = parseShopRules(m.rawRules);
+    const shop: ShopRules = parseShopRules(m.rawRules);
     const results = roundResults(m.timeline);
-    this.buy.setRules(shop, true);
+    this.buy.setRules(shop);
     this.tab.load(m.header, shop, m.view, results, m.teamSize);
     this.feed.clear();
     this.strip = new RoundStrip(stripRoot);
@@ -80,7 +80,7 @@ export class Panels {
     this.last = null;
     this.feed.clear();
     this.tab.clear();
-    this.buy.setRules(null, false);
+    this.buy.setRules(null);
   }
 
   update(index: number, frame: Frame): void {

@@ -7,11 +7,11 @@ on:
   pull_request:
     paths:
       - "rules/**"
-      - "crates/abi/**"
-      - "crates/engine/src/lib.rs"
-      - "crates/engine/src/rules.rs"
-      - "crates/engine/src/economy/**"
-      - "crates/replay/**"
+      - "game/abi/**"
+      - "game/engine/src/lib.rs"
+      - "game/engine/src/rules.rs"
+      - "game/engine/src/economy/**"
+      - "platform/replay/**"
       - "sdk/rust/src/**"
       - "docs/**"
       - "xtask/**"
@@ -22,11 +22,11 @@ on:
     branches: [main]
     paths:
       - "rules/**"
-      - "crates/abi/**"
-      - "crates/engine/src/lib.rs"
-      - "crates/engine/src/rules.rs"
-      - "crates/engine/src/economy/**"
-      - "crates/replay/**"
+      - "game/abi/**"
+      - "game/engine/src/lib.rs"
+      - "game/engine/src/rules.rs"
+      - "game/engine/src/economy/**"
+      - "platform/replay/**"
       - "sdk/rust/src/**"
       - "docs/**"
       - "xtask/**"

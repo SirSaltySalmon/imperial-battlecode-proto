@@ -1,9 +1,9 @@
 // The organisers' page: overview numbers, flagged accounts, suspend / ban / unban, tournaments, audit log.
 // The moderation endpoints' row shapes are not fixed, so their tables show whatever columns come back.
 
-import type { ModerationAction, TournamentField } from "../api";
+import type { ModerationAction, ServerConfig, TournamentCreate, TournamentField } from "../api";
 import { h, field, link, notice, onSubmit, section, table } from "../dom";
-import { cellText, checkTournamentMaps, objectColumns, splitList } from "../format";
+import { cellText, checkTournamentGames, checkTournamentMaps, objectColumns, splitList } from "../format";
 import { href } from "../router";
 import type { Ctx, Page } from "../session";
 
@@ -51,7 +51,33 @@ function fieldFrom(kind: string, n: string, list: string): TournamentField {
   return { kind: "all" };
 }
 
-function tournamentForm(ctx: Ctx): HTMLElement {
+/** What a pairing plays: an odd number of maps where games are played on maps, else an odd number of games. */
+function pairingInput(config: ServerConfig): { el: HTMLElement; read(): Pick<TournamentCreate, "maps" | "games"> } {
+  if (config.scenarios === "required") {
+    const maps = h("input", { name: "maps", required: true, placeholder: "map names, comma separated (odd count)" });
+    return {
+      el: field("Maps", maps, "Unseen maps; an odd number so no pairing ends level on maps."),
+      read() {
+        const list = splitList(maps.value);
+        const problem = checkTournamentMaps(list);
+        if (problem) throw new Error(problem);
+        return { maps: list };
+      },
+    };
+  }
+  const games = h("input", { name: "games", type: "number", min: "1", step: "2", value: "3", required: true });
+  return {
+    el: field("Games per pairing", games, "An odd number, so no pairing ends level on games."),
+    read() {
+      const n = Number(games.value);
+      const problem = checkTournamentGames(n);
+      if (problem) throw new Error(problem);
+      return { games: n };
+    },
+  };
+}
+
+function tournamentForm(ctx: Ctx, config: ServerConfig): HTMLElement {
   const name = h("input", { name: "name", required: true });
   const format = h("select", { name: "format" });
   format.add(new Option("Single elimination", "single"));
@@ -62,7 +88,7 @@ function tournamentForm(ctx: Ctx): HTMLElement {
   kind.add(new Option("A list of teams", "list"));
   const n = h("input", { name: "n", type: "number", min: "2", value: "8" });
   const list = h("input", { name: "team_ids", placeholder: "team ids, comma separated" });
-  const maps = h("input", { name: "maps", required: true, placeholder: "map names, comma separated (odd count)" });
+  const pairing = pairingInput(config);
   return onSubmit(
     h(
       "form",
@@ -72,18 +98,15 @@ function tournamentForm(ctx: Ctx): HTMLElement {
       field("Field", kind),
       field("N (top N)", n),
       field("Teams (list)", list),
-      field("Maps", maps, "Unseen maps; an odd number so no pairing ends level on maps."),
+      pairing.el,
       h("button", { type: "submit" }, "Create tournament"),
     ),
     async () => {
-      const mapList = splitList(maps.value);
-      const problem = checkTournamentMaps(mapList);
-      if (problem) throw new Error(problem);
       const t = await ctx.api.createTournament({
         name: name.value.trim(),
         format: format.value as "single" | "double",
         field: fieldFrom(kind.value, n.value, list.value),
-        maps: mapList,
+        ...pairing.read(),
       });
       return h("div", { class: "notice ok" }, "Created ", link(href(`/tournaments/${t.id}`), t.name), ". Lock it to snapshot the entries.");
     },
@@ -100,7 +123,10 @@ export const admin: Page = (ctx) => {
     section("Overview", async () => overview(await ctx.api.adminOverview())),
     section("Flags", async () => objectTable(await ctx.api.adminFlags(), "No flags.")),
     h("section", {}, h("h2", {}, "Suspend, ban, unban"), moderationForm(ctx)),
-    h("section", {}, h("h2", {}, "New tournament"), tournamentForm(ctx), h("p", {}, link(href("/tournaments"), "All tournaments"))),
+    section("New tournament", async () => [
+      tournamentForm(ctx, await ctx.api.config()),
+      h("p", {}, link(href("/tournaments"), "All tournaments")),
+    ]),
     section("Audit log", async () => objectTable(await ctx.api.adminAudit(), "Nothing logged yet.")),
   );
 };

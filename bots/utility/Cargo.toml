@@ -14,7 +14,7 @@ rusher = { path = "../rusher" }
 
 # The native test plays this bot against the engine through `ibc::native`.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-ibc-engine = { path = "../../crates/engine" }
+ibc-engine = { path = "../../game/engine" }
 
 [profile.release]
 panic = "abort"

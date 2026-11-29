@@ -51,7 +51,12 @@ If all three are level the game is **drawn**. A game cut off by `max_ticks` is d
 **Game** (also **match**). One map played to a result: first to `rounds_to_win` rounds, with overtime and
 tie-break as above. A game is a pure function of (patch, map, bot A, bot B, seed). "Match" is the engine's word
 (`ibc_engine::Match`, `ibc run`); "game" is the platform's (`games` in a series). They mean the same thing. A
-game never means several maps.
+game never means several maps. The trait `ibc_game::Game` is one game as the platform drives it;
+`ibc_engine::Match` implements it (exported as `ibc_engine::Entry`). Not to be confused with **the game**
+(below), the title itself.
+
+**Scenario.** What a game is played in, as the text the platform hands the game (`MatchConfig::scenario`,
+`ibc_game::Game::new`). Here it is always a map; the platform says scenario because it does not parse it.
 
 **Series.** Several games between the same two submissions, one map each, distinct maps. The platform rates,
 lists and requests series (`GET series/{id}`). A ranked series has `IBC_RANKED_GAMES` games (default 3; the
@@ -103,12 +108,35 @@ change ratings. It uses the opponent's live submission, or exactly the submissio
 series against you.
 
 **Tournament.** A bracket (single or double elimination) run by the organisers on submissions locked at a
-set time, seeded from the ladder, on maps hidden until it starts.
+set time, seeded from the ladder, on maps hidden until the organisers reveal them (or on no map, where games
+are played without maps).
 
-**Pairing.** One bracket match-up in a tournament round: two teams play every tournament map, one game each.
-**decided_by** records how the pairing was won: `maps` (more maps won), `rounds` (maps level, more rounds won
-across all its maps, overtime included), or `seed` (both level, the higher seed advanced; flagged for the
-organisers). `null` while unfinished.
+**Pairing.** One bracket match-up in a tournament round: two teams play every tournament map, one game each
+(where games are played without maps, the tournament's odd number of games).
+**decided_by** records how the pairing was won: `games` (more games won), `score` (games level, the larger
+game `score` summed over its games: rounds won, overtime included), or `seed` (both level, the higher seed
+advanced; flagged for the organisers). `null` while unfinished.
+
+## The code
+
+**Platform.** The competition platform: the site and services where teams submit bots and games are played
+("on the platform", above). In the code, the part of it that serves any bot game and names none: the crates
+under `platform/` (the bot runner, replays, the coordinator, the worker, ratings, the seam `ibc-game` and the
+test game). It meets a game only through `ibc_game::Game` and, outside a game, `ibc_game::GameInfo`. A
+platform crate depends on platform crates only (`cargo xtask deps`).
+
+**The game** (the title). The game this repository puts on the platform, the shooter: the crates under `game/`
+(engine, bot ABI, native harness, tools, the CLI's game module `game/cli`), with `sdk/`, `bots/`, `maps/` and
+`rules/`. "A game" and "games" are always played games (**Game**, above); where "the game" could be read as
+one of them, say "the shooter". A fork replaces it (`docs/FORKING.md`).
+
+**Binding** (app). A crate that puts the game on the platform and so depends on both: the binaries under `apps/`
+(`ibc`, and `ibc-coordinator` in package `ibc-server`) and `xtask`. Which game they link is the one line
+`the-game` in the root `Cargo.toml`.
+
+**Test game.** `ibc-testgame` (`platform/testgame`): the smallest game behind `ibc_game::Game`, which the
+platform's own tests play so that they need no real game. It is never played on a ladder; it is also the worked
+example of what a game must provide.
 
 ## Versions
 

@@ -1,7 +1,7 @@
-// Imperial Battlecode bot ABI, version 0: the C++ mirror of `crates/abi/src/lib.rs` (the source of truth).
+// Imperial Battlecode bot ABI, version 0: the C++ mirror of `game/abi/src/lib.rs` (the source of truth).
 //
 // Do not edit by taste: every constant and record here is compared against the Rust crate by
-// `cargo test -p ibc-cli abi_header` (crates/cli/src/build/cpp.rs), so drift fails CI. The test reads
+// `cargo test -p ibc-cli abi_header` (game/cli/sdk_tests.rs), so drift fails CI. The test reads
 // this file line by line; keep one `inline constexpr TYPE NAME = VALUE;` per line and one field per line.
 //
 // Units: positions are fixed-point, `TILE` (1024) per map tile, origin top-left, +x right, +y down.

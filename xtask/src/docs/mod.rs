@@ -18,11 +18,8 @@ use std::path::Path;
 /// Where the pages go, relative to the repository root.
 pub const OUT_DIR: &str = "docs/generated";
 
-const ABI: &str = "crates/abi/src/lib.rs";
-const ENGINE: [&str; 2] = [
-    "crates/engine/src/rules.rs",
-    "crates/engine/src/economy/mod.rs",
-];
+const ABI: &str = "game/abi/src/lib.rs";
+const ENGINE: [&str; 2] = ["game/engine/src/rules.rs", "game/engine/src/economy/mod.rs"];
 const TOMLS: [&str; 4] = [
     "rules/core.toml",
     "rules/weapons.toml",

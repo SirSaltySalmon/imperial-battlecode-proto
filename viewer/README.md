@@ -4,7 +4,7 @@ A static web page that plays `.ibcr` replays. TypeScript and Canvas 2D, built wi
 no runtime dependencies. The built `dist/` is plain files: host it anywhere, or serve it with `ibc view`.
 
 The viewer does not interpret replays itself. It loads the engine compiled to WebAssembly
-(`crates/engine-wasm`), hands it the replay bytes, and the engine re-simulates the match, checks every state
+(`game/engine-wasm`), hands it the replay bytes, and the engine re-simulates the match, checks every state
 hash and returns one JSON frame per tick. What you see is what the engine computed.
 
 ## Build and run
@@ -71,8 +71,9 @@ viewable, keep (or copy in) the `.wasm` of each released engine before building.
 `node scripts/copy-engine.mjs path/to/ibc_engine_wasm.wasm` (or set `IBC_ENGINE_WASM`). Without either it
 reads the cargo target directory, `$CARGO_TARGET_DIR` when set.
 
-On load the viewer reads the replay header with a small JS parser of the container (`src/ibcr.ts`), fetches
-`engine/<engine_version>.wasm`, and reports a clear error if that version is not shipped. Errors from the
+On load the viewer reads the replay header with a small JS parser of the container (`src/ibcr.ts`, replay
+format 3 only), fetches `engine/<engine_version>.wasm`, and reports a clear error if that version is not
+shipped. Errors from the
 engine (corrupt file, ruleset mismatch, hash mismatch) are shown as the engine words them.
 
 ## Controls
@@ -114,7 +115,7 @@ diamond at each plant.
   won), and as a list in the team tab. Only rounds decided by the tick shown are listed.
 - Buy menu (B): built from the engine's rules export alone, generically: every record of the ruleset is a
   row and every field a column, so a weapon or a field added to `rules/*.toml` (and to
-  `crates/engine-wasm/src/view.rs`) appears without a viewer change. Distances are in tiles (t), times in
+  `game/engine-wasm/src/view.rs`) appears without a viewer change. Distances are in tiles (t), times in
   ticks (tk), angles in degrees.
 - Team tab (Tab): both teams, every unit's kit, alive or dead, health out of the kit's maximum, armour, both
   weapons with ammo (the one in hand marked), ability charges and cooldowns, defuse kit, charge, credits,
@@ -150,8 +151,7 @@ the frame of that tick.
 Besides the frame JSON of `ibc replay dump`, each frame from the engine module carries `loadout` (both
 weapon slots, ammo per slot, the slot in hand, ability charges and cooldowns, defuse kit, damage dealt per
 unit), and the rules export carries `core`, `economy`, `weapon_rules`, `ability_rules`, `kit_rules` and
-`item_rules`; both are added in `crates/engine-wasm/src/view.rs`. An older engine build without them still
-plays: the buy menu says it has no tables and the team tab shows only the weapon in hand.
+`item_rules`; both are added in `game/engine-wasm/src/view.rs`.
 | `src/play/` | the `ibc play` page: controls (key and mouse to input messages), HUD, server API |
 | `src/editor/` | the map editor: `doc.ts` (map text), `paint.ts`, `transform.ts` (mirrors, rotations), `history.ts` (undo), `check.ts` (engine validation), `api.ts` (lint and save on `ibc view --editor`), `draw.ts` (through `render.ts`), `input.ts`, `panel.ts`, `main.ts` |
 

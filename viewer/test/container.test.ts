@@ -8,18 +8,39 @@ import { parseContainer, parseHeaderJson, readHeader } from "../src/ibcr";
 import { parseMap, segmentWall, tileAt } from "../src/map";
 import { buildTimeline, recentEvents, roundIndexAt } from "../src/timeline";
 import { EVENT_KILL, EVENT_PLANT, TILE_LOW, TILE_WALL } from "../src/types";
-import { container, frame, headerJson, MAP_TEXT } from "./helpers";
+import { container, frame, headerJson, MAP_TEXT, NO_SOURCE } from "./helpers";
 import { rulesFor, weaponName } from "../src/vision";
 import { parseShopRules } from "../src/panels/shared";
+import { tabUnits } from "../src/panels/tab";
 
 describe(".ibcr container", () => {
-  it("rejects a bad magic and an unknown format version", () => {
+  it("rejects a bad magic and every format version but 3", () => {
     expect(() => parseContainer(new Uint8Array([1, 2, 3]))).toThrow(/bad magic/);
     expect(() => parseContainer(new TextEncoder().encode("NOPE0000rest"))).toThrow(/bad magic/);
-    expect(() => parseContainer(container(headerJson(), undefined, 3))).toThrow(/format version 3/);
-    expect(() => parseContainer(container(headerJson(), undefined, 0))).toThrow(/format version 0/);
-    // Format 1 headers still parse, so the page can pick the engine build named in them.
-    expect(parseContainer(container(headerJson(), undefined, 1)).formatVersion).toBe(1);
+    expect(parseContainer(container(headerJson())).deflated.length).toBeGreaterThan(0);
+    for (const version of [0, 1, 2]) {
+      expect(() => parseContainer(container(headerJson(), undefined, version))).toThrow(
+        `unsupported replay format version ${version} (this viewer reads 3); re-run the match to record a new one`,
+      );
+    }
+    expect(() => parseContainer(container(headerJson(), undefined, 4))).toThrow(
+      /^unsupported replay format version 4 \(this viewer reads 3\)$/,
+    );
+  });
+
+  it("refuses a format 2 replay before reading its header", async () => {
+    // Format 2 named the scenario `map_text`; its header is never read.
+    const old = JSON.parse(headerJson()) as Record<string, unknown>;
+    delete old.scenario;
+    const format2 = container(JSON.stringify({ ...old, map_text: MAP_TEXT }), undefined, 2);
+    await expect(readHeader(format2)).rejects.toThrow(/format version 2 \(this viewer reads 3\); re-run the match/);
+  });
+
+  it("needs the scenario in the header", () => {
+    expect(() => parseHeaderJson(JSON.stringify({ engine_version: "0.1.0" }))).toThrow(/no scenario/);
+    expect(() => parseHeaderJson(JSON.stringify({ engine_version: "0.1.0", map_text: MAP_TEXT }))).toThrow(
+      /no scenario/,
+    );
   });
 
   it("reads the header without needing the body", async () => {
@@ -27,7 +48,7 @@ describe(".ibcr container", () => {
     const h = await readHeader(container(headerJson(), body));
     expect(h.engine_version).toBe("0.1.0");
     expect(h.bots.map((b) => b.name)).toEqual(["alpha", "beta"]);
-    expect(h.map_text).toBe(MAP_TEXT);
+    expect(h.scenario).toBe(MAP_TEXT);
   });
 
   it("reads a header from a view into a larger buffer", async () => {
@@ -51,7 +72,7 @@ describe(".ibcr container", () => {
   });
 
   it("is not fooled by `seed` inside a string", () => {
-    const text = headerJson({ map_text: 'x,"seed":7', seed: 42 });
+    const text = headerJson({ scenario: 'x,"seed":7', seed: 42 });
     expect(parseHeaderJson(text).seed).toBe("42");
   });
 
@@ -104,14 +125,14 @@ describe("frame JSON", () => {
     const frames = [
       frame({ tick: 0, round: 0, phase: 0 }),
       frame({ tick: 1, round: 1 }),
-      frame({ tick: 2, round: 1, events: [{ kind: 6, actor: 0, target: 3, x: 0, y: 0, value: 20 }] }),
-      frame({ tick: 3, round: 1, events: [{ kind: EVENT_PLANT, actor: 0, target: -1, x: 5, y: 5, value: 0 }] }),
+      frame({ tick: 2, round: 1, events: [{ kind: 6, actor: 0, target: 3, x: 0, y: 0, value: 20, ...NO_SOURCE }] }),
+      frame({ tick: 3, round: 1, events: [{ kind: EVENT_PLANT, actor: 0, target: -1, x: 5, y: 5, value: 0, ...NO_SOURCE }] }),
       frame({
         tick: 4,
         round: 1,
         events: [
-          { kind: EVENT_KILL, actor: 0, target: 3, x: 0, y: 0, value: 1 },
-          { kind: 5, actor: 0, target: -1, x: 0, y: 0, value: 2 },
+          { kind: EVENT_KILL, actor: 0, target: 3, x: 0, y: 0, value: 1, ...NO_SOURCE },
+          { kind: 5, actor: 0, target: -1, x: 0, y: 0, value: 2, ...NO_SOURCE },
         ],
       }),
       frame({ tick: 5, round: 2, attackers: 1 }),
@@ -167,15 +188,11 @@ describe("map", () => {
 });
 
 describe("rules export", () => {
-  it("reads a number from the top level, else from the core table", () => {
-    // Engine 0.2.0 repeats the blast radius at the top level; 0.3.0 has it only in `core`.
-    expect(viewRules({ blast_radius: 12288, core: { blast_radius: 1 } })?.blast_radius).toBe(12288);
-    const fromCore = viewRules({ fuse_ticks: 80, core: { blast_radius: 12288 } });
-    expect(fromCore).toEqual({ fuse_ticks: 80, blast_radius: 12288 });
-    // Engine 0.1.0 has neither: no radius, so no ring is drawn.
-    expect(viewRules({ fuse_ticks: 80 })?.blast_radius).toBeUndefined();
-    expect(viewRules({ core: { blast_radius: "wide" } })?.blast_radius).toBeUndefined();
-    expect(viewRules(null)).toBeNull();
+  it("reads the base numbers, names and ranges, and the blast radius from the core table", () => {
+    const raw = { fuse_ticks: 80, weapons: ["pistol"], weapon_ranges: [9216], core: { fuse_ticks: 1, blast_radius: 12288 } };
+    expect(viewRules(raw)).toEqual({ fuse_ticks: 80, weapons: ["pistol"], weapon_ranges: [9216], blast_radius: 12288 });
+    expect(viewRules({ blast_radius: 12288, core: {} }).blast_radius).toBeUndefined();
+    expect(viewRules({ core: { blast_radius: "wide" } }).blast_radius).toBeUndefined();
   });
 });
 
@@ -203,9 +220,9 @@ describe.skipIf(!existsSync(wasm) || !existsSync(sample))("engine module with fi
     expect(last.tick).toBe(header.result.ticks);
     const tl = buildTimeline(store);
     expect(tl.rounds.filter((r) => r.winner !== null)).toHaveLength(header.result.score[0] + header.result.score[1]);
-    expect(parseMap(header.map_text).width).toBeGreaterThan(0);
-    // Format 2: rules in the header, both teams' records in the full fixture.
-    expect(header.rules?.core).toContain("team_size");
+    expect(parseMap(header.scenario).width).toBeGreaterThan(0);
+    // Rules in the header by name, both teams' records in the full fixture.
+    expect(header.rules?.find((r) => r.name === "core")?.text).toContain("team_size");
     expect(header.redacted).toEqual([false, false]);
     const records = parseRecords(engine.records());
     expect(records.redacted).toEqual([false, false]);
@@ -221,21 +238,21 @@ describe.skipIf(!existsSync(wasm) || !existsSync(sample))("engine module with fi
     expect(weaponName(rules, -1)).toBe("unarmed");
     expect(rules.fuse_ticks).toBeGreaterThan(0);
     expect(rules.blast_radius).toBeGreaterThan(0);
-    // A build without the export leaves the fallback table in place.
-    expect(rulesFor(null).weapons.length).toBeGreaterThan(0);
   });
 
   it("exports the tables the buy menu and the per-unit loadouts the team tab read", async () => {
     const engine = await Engine.instantiate(readFileSync(wasm));
-    const shop = parseShopRules(engine.rawRules())!;
+    const shop = parseShopRules(engine.rawRules());
     expect(shop.weapons.map((w) => w.name)).toEqual(rulesFor(engine.rules()).weapons);
     expect(shop.abilities.length).toBeGreaterThan(0);
     expect(shop.kits.length).toBeGreaterThan(0);
     expect(shop.items.length).toBeGreaterThan(0);
     expect(shop.economy.start_credits).toBeGreaterThan(0);
-    const store = new FrameStore(engine.load(new Uint8Array(readFileSync(sample))).frames);
+    const { header, frames } = engine.load(new Uint8Array(readFileSync(sample)));
+    const store = new FrameStore(frames);
     const f = store.get(store.count - 1);
     expect(f.loadout?.map((l) => l.id)).toEqual(f.units.map((u) => u.id));
+    expect(tabUnits(f, shop, rulesFor(engine.rules()), header.team_size)).toHaveLength(f.units.length);
   });
 
   it("returns the engine's message for a replay it cannot run", async () => {
@@ -265,7 +282,6 @@ describe("bot records", () => {
     expect(r.draws.get(4)).toBeUndefined();
     expect(upTo(r.fuel.get(1), 1, 10)).toHaveLength(2);
     expect(upTo(r.fuel.get(1), 9, 1)).toEqual([[5, 1, false]]);
-    expect(parseRecords(null).redacted).toEqual([true, true]);
     expect(parseRecords("{").draws.size).toBe(0);
   });
 

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ENDING_TICKS, EndingTracker, endingAt, holdAt, roundEndings } from "../src/ending";
 import type { Timeline } from "../src/timeline";
 import { EVENT_DETONATE, EVENT_KILL, EVENT_ROUND_END, type EventFrame } from "../src/types";
-import { frame } from "./helpers";
+import { frame, NO_SOURCE } from "./helpers";
 
-const ev = (kind: number, actor: number, value = 0, x = 0, y = 0): EventFrame => ({ kind, actor, target: -1, x, y, value });
+const ev = (kind: number, actor: number, value = 0, x = 0, y = 0): EventFrame => ({ kind, actor, target: -1, x, y, value, ...NO_SOURCE });
 const at = (e: EventFrame, f: number, round: number) => ({ ...e, frame: f, round });
 
 // Round 1 (team 0 attacks) ends by detonation at frame 4; round 2 (team 1 attacks) by elimination at frame 9.

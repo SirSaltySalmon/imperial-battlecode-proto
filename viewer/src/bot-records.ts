@@ -27,8 +27,7 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 const isNum = (v: unknown): v is number => typeof v === "number";
 
 /** Parse the engine's records JSON. Malformed entries are skipped; unparseable text gives no records. */
-export function parseRecords(text: string | null): BotRecords {
-  if (!text) return NO_RECORDS;
+export function parseRecords(text: string): BotRecords {
   let raw: Record<string, unknown>;
   try {
     raw = JSON.parse(text);

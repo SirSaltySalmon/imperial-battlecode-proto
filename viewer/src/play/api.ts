@@ -1,4 +1,4 @@
-// The endpoints of `ibc play` (crates/cli/src/play/server.rs) and the shapes they answer with.
+// The endpoints of `ibc play` (game/cli/play/server.rs) and the shapes they answer with.
 
 import type { Frame, UnitFrame } from "../types";
 import type { ViewRules } from "../vision";

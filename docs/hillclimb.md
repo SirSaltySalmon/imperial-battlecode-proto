@@ -1,7 +1,7 @@
 # Hill-climbing bots and balance
 
 How to improve a bot, or change the game's balance, and know that the change is real. Written to be
-followed literally, by a person or by an AI agent. The tool is `ibc-bench` (`crates/bench`); `tools/`
+followed literally, by a person or by an AI agent. The tool is `ibc-bench` (`game/bench`); `tools/`
 holds short wrappers. Commands are run from the repo root.
 
 ```
@@ -183,10 +183,9 @@ carries it:
 - Not measured yet: round type (eco, force, full buy), unit slot, and duels by weapon pair and distance
   band. The pool's weapon choice is code, not choice: a weapon held mostly by weak bots looks weak.
 
-These metrics need details recorded by this version of `ibc-bench` (`games.jsonl` details carry a
-`version`). An older `games.jsonl` still loads; its games are left out of the section, and when none has the
-attribution the section says "Unavailable" and the report carries a warning. `--compare` diffs the
-`weapon.*` metrics like any other; a report older than schema 2 simply lists them as "only in NEW".
+These metrics come from the per-tick details (`detail` in `games.jsonl`): games without them are left out
+of the section, and when none has them the section says "Unavailable" and the report carries a warning.
+`--compare` diffs the `weapon.*` metrics like any other.
 
 `--compare` prints three groups: **MOVED beyond the noise** (the difference exceeds both intervals
 combined: these are the effects of your change), "changed, but no interval" (cannot be judged), and a

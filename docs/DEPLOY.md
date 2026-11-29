@@ -78,6 +78,7 @@ The ones a deployment sets:
 | `IBC_RANKED_BACKLOG_SECS` | between rounds, queue more ranked series while the workers have less than this much work queued, default 120; 0 = interval rounds only |
 | `IBC_RANKED_CAP_SERIES`, `IBC_RANKED_CAP_OVERFLOW`, `IBC_RANKED_CAP_WINDOW_SECS` | a team starts at most 5 ranked series per 900 s, and is drawn as an opponent at most 5 past that; together the most any one team costs an idle fleet |
 | `IBC_RANKED_GAMES` | games per ranked series, default 3. Any count is fair: every game swaps attack and defence at half-time, and the A/B slot alternates game by game from a coin flip on the series id |
+| `IBC_SCENARIOS` | `required` (default): every game is played on a pool map; `none`: games are played without maps. Upgrade every worker before setting `none` (`docs/JOBS.md`, "Matches without a map") |
 | `IBC_DISTRIBUTION` | `distribution.json` served at `GET /v1/distribution` (below) |
 | `IBC_WEB_DIR`, `IBC_VIEWER_DIR` | built web front end (served at `/`) and replay viewer (at `/viewer/`); default `web/` and `viewer/` (or their `dist/`) beside the binary, then under the working directory |
 

@@ -1,6 +1,6 @@
 // Pure text helpers behind the pages: error messages, ladder labels, match results, links.
 
-import { ApiError, type LadderRow, type Match, type MatchTeam, type Pairing } from "./api";
+import { ApiError, type LadderRow, type Match, type MatchTeam, type Pairing, type Tournament } from "./api";
 
 /** "45 s", "3 min", "2 h 5 min". */
 export function formatDuration(seconds: number): string {
@@ -16,7 +16,6 @@ export function formatDuration(seconds: number): string {
 /** What to tell a person about a failed call. */
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.unavailable) return "Not available yet: this server does not offer that feature.";
     if (e.status === 429) {
       const wait = e.retryAfter !== null ? `Try again in ${formatDuration(e.retryAfter)}.` : "Try again later.";
       return `${e.message.replace(/\.$/, "")}. ${wait}`;
@@ -35,12 +34,11 @@ export function tierLabel(row: Pick<LadderRow, "tier" | "provisional">): string 
 }
 
 export function ratingText(row: Pick<LadderRow, "rating">): string {
-  return row.rating === null ? "—" : String(Math.round(row.rating));
+  return String(Math.round(row.rating));
 }
 
 export function recordText(row: Pick<LadderRow, "wins" | "losses" | "draws">): string {
-  if (row.wins === undefined) return "";
-  return `${row.wins}-${row.losses ?? 0}-${row.draws ?? 0}`;
+  return `${row.wins}-${row.losses}-${row.draws}`;
 }
 
 /** "2026-11-25 14:03" in local time; the input as is if it is not a date. */
@@ -163,23 +161,22 @@ export function seriesResultFor(s: SeriesSummary, teamId: string): string {
   return own > other ? "won" : own < other ? "lost" : "draw";
 }
 
-/** A pairing side's display name: the name if the server sent one, else the id, else "to be decided" while the
- * seat waits on an earlier match, else "bye". */
+/** A pairing side's display name: the team's name, else "to be decided" while the seat waits on an earlier
+ * match, else "bye". */
 export function pairingSide(p: Pairing, side: "a" | "b"): string {
   const name = side === "a" ? p.a_name : p.b_name;
-  const id = side === "a" ? p.a : p.b;
-  return name ?? id ?? (p.state === "waiting" ? "to be decided" : "bye");
+  return name ?? (p.state === "waiting" ? "to be decided" : "bye");
 }
 
-/** "2–1 maps", "rounds 25–24", "seed": how the winner of a pairing was decided. */
+/** "games 2–1", "score 25–24", "higher seed (...)": how the winner of a pairing was decided. */
 export function decidedText(p: Pairing): string {
   switch (p.decided_by) {
-    case "maps":
-      return p.maps_won ? `maps ${p.maps_won[0]}–${p.maps_won[1]}` : "maps";
-    case "rounds":
-      return p.rounds_won ? `rounds ${p.rounds_won[0]}–${p.rounds_won[1]}` : "rounds";
+    case "games":
+      return p.games_won ? `games ${p.games_won[0]}–${p.games_won[1]}` : "games";
+    case "score":
+      return p.score ? `score ${p.score[0]}–${p.score[1]}` : "score";
     case "seed":
-      return "higher seed (level on maps and rounds)";
+      return "higher seed (level on games and score)";
     default:
       return "";
   }
@@ -210,6 +207,20 @@ export function checkTournamentMaps(maps: readonly string[]): string | null {
   if (maps.length === 0) return "Pick at least one map.";
   if (maps.length % 2 === 0) return "Use an odd number of maps, so a pairing cannot end level on maps.";
   return null;
+}
+
+/** A whole, odd number of at least one, where games are played without maps. */
+export function checkTournamentGames(games: number): string | null {
+  if (!Number.isInteger(games) || games < 1) return "Give a whole number of games, at least one.";
+  if (games % 2 === 0) return "Use an odd number of games, so a pairing cannot end level on games.";
+  return null;
+}
+
+/** "single elimination · running · 3 games per pairing · maps: a, b, c"; no maps part when there are none to show. */
+export function tournamentFacts(t: Pick<Tournament, "format" | "status" | "games" | "maps">): string {
+  const parts = [`${t.format} elimination`, t.status, `${t.games} game${t.games === 1 ? "" : "s"} per pairing`];
+  if (t.maps && t.maps.length > 0) parts.push(`maps: ${t.maps.join(", ")}`);
+  return parts.join(" · ");
 }
 
 /** A link target from the server, if it is http(s) or same-origin; `null` for anything else (`javascript:`). */

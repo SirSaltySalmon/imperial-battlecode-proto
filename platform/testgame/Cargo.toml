@@ -1,0 +1,10 @@
+[package]
+name = "ibc-testgame"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The smallest game behind `ibc_game::Game`: what the platform's own tests play, so they need no real game."
+publish = false
+
+[dependencies]
+ibc-game = { workspace = true }

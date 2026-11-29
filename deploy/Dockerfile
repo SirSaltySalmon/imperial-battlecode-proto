@@ -17,7 +17,7 @@ COPY . .
 # rust-toolchain.toml pins the compiler and lists the wasm targets; rustup installs them on first use.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p ibc-cli -p ibc-worker -p ibc-coordinator \
+    cargo build --release --locked -p ibc-cli -p ibc-worker -p ibc-server \
  && cargo build --release --locked -p ibc-engine-wasm --target wasm32-unknown-unknown \
  && mkdir -p /out/bin /out/cache /out/data /out/engine \
  && cp target/release/ibc target/release/ibc-worker target/release/ibc-coordinator /out/bin/ \

@@ -1,0 +1,43 @@
+[package]
+name = "ibc-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The `ibc` command: build bots, run matches and batches, inspect and verify replays."
+
+[[bin]]
+name = "ibc"
+path = "src/main.rs"
+
+# The game's tests of this package, beside its game module (game/cli).
+[[test]]
+name = "shooter_exceptions"
+path = "../../game/cli/tests/shooter_exceptions.rs"
+
+[[test]]
+name = "shooter_host_calls"
+path = "../../game/cli/tests/shooter_host_calls.rs"
+
+[[test]]
+name = "shooter_replay"
+path = "../../game/cli/tests/shooter_replay.rs"
+
+[dependencies]
+ibc-replay = { workspace = true }
+ibc-runner = { workspace = true }
+# The game this `ibc` plays (`TheGame` in game/cli/mod.rs), and what its game module needs besides.
+the-game = { workspace = true }
+ibc-abi = { workspace = true }
+ibc-maptool = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+sha2 = "0.10"
+toml = { workspace = true }
+# The coordinator client (`ibc admin`, the remote commands, `ibc update` and the daily version check);
+# same client as ibc-worker.
+ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
+
+[dev-dependencies]
+wat = "1"

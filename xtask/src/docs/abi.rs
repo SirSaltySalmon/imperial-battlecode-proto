@@ -1,4 +1,4 @@
-//! `docs/generated/abi.md`: every constant and every `repr(C)` record of `crates/abi/src/lib.rs`.
+//! `docs/generated/abi.md`: every constant and every `repr(C)` record of `game/abi/src/lib.rs`.
 
 use super::md::{self, cell, code};
 use super::source::{Const, Module, Struct};
@@ -141,7 +141,7 @@ fn record(s: &Struct) -> String {
 }
 
 pub fn render(abi: &Module) -> String {
-    let mut out = md::banner("`crates/abi/src/lib.rs`");
+    let mut out = md::banner("`game/abi/src/lib.rs`");
     out += "# Bot ABI reference\n\n";
     out += "Every constant and every `repr(C)` record of the ABI, read from its source; the host imports are \
             listed in the overview. The conventions (tables, \

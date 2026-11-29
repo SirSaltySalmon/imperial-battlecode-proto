@@ -157,10 +157,10 @@ once.
 
 | Path | |
 |---|---|
-| `crates/runner/src/lib.rs` | `Driver` and `run_driven`: the seam that lets units be driven from outside the runner, a tick at a time |
-| `crates/cli/src/play.rs` | `ibc play`: options, setup, the match thread, writing the outputs |
-| `crates/cli/src/play/input.rs` | input object -> acts (`Controller`) |
-| `crates/cli/src/play/state.rs` | the fogged view |
-| `crates/cli/src/play/session.rs` | shared state, possession, the tick clock of each mode, `PlayDriver` |
-| `crates/cli/src/play/server.rs` | the HTTP routes |
+| `platform/runner/src/lib.rs` | `Driver` and `run_driven`: the seam that lets units be driven from outside the runner, a tick at a time |
+| `game/cli/play.rs` | `ibc play`: options, setup, the match thread, writing the outputs |
+| `game/cli/play/input.rs` | input object -> acts (`Controller`) |
+| `game/cli/play/state.rs` | the fogged view |
+| `game/cli/play/session.rs` | shared state, possession, the tick clock of each mode, `PlayDriver` |
+| `game/cli/play/server.rs` | the HTTP routes |
 | `viewer/play.html`, `viewer/src/play/` | the page: controls, HUD and squad, smooth drawing with the replay renderer |

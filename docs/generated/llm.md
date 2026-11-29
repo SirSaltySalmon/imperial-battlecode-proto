@@ -72,7 +72,12 @@ If all three are level the game is **drawn**. A game cut off by `max_ticks` is d
 **Game** (also **match**). One map played to a result: first to `rounds_to_win` rounds, with overtime and
 tie-break as above. A game is a pure function of (patch, map, bot A, bot B, seed). "Match" is the engine's word
 (`ibc_engine::Match`, `ibc run`); "game" is the platform's (`games` in a series). They mean the same thing. A
-game never means several maps.
+game never means several maps. The trait `ibc_game::Game` is one game as the platform drives it;
+`ibc_engine::Match` implements it (exported as `ibc_engine::Entry`). Not to be confused with **the game**
+(below), the title itself.
+
+**Scenario.** What a game is played in, as the text the platform hands the game (`MatchConfig::scenario`,
+`ibc_game::Game::new`). Here it is always a map; the platform says scenario because it does not parse it.
 
 **Series.** Several games between the same two submissions, one map each, distinct maps. The platform rates,
 lists and requests series (`GET series/{id}`). A ranked series has `IBC_RANKED_GAMES` games (default 3; the
@@ -124,12 +129,35 @@ change ratings. It uses the opponent's live submission, or exactly the submissio
 series against you.
 
 **Tournament.** A bracket (single or double elimination) run by the organisers on submissions locked at a
-set time, seeded from the ladder, on maps hidden until it starts.
+set time, seeded from the ladder, on maps hidden until the organisers reveal them (or on no map, where games
+are played without maps).
 
-**Pairing.** One bracket match-up in a tournament round: two teams play every tournament map, one game each.
-**decided_by** records how the pairing was won: `maps` (more maps won), `rounds` (maps level, more rounds won
-across all its maps, overtime included), or `seed` (both level, the higher seed advanced; flagged for the
-organisers). `null` while unfinished.
+**Pairing.** One bracket match-up in a tournament round: two teams play every tournament map, one game each
+(where games are played without maps, the tournament's odd number of games).
+**decided_by** records how the pairing was won: `games` (more games won), `score` (games level, the larger
+game `score` summed over its games: rounds won, overtime included), or `seed` (both level, the higher seed
+advanced; flagged for the organisers). `null` while unfinished.
+
+## The code
+
+**Platform.** The competition platform: the site and services where teams submit bots and games are played
+("on the platform", above). In the code, the part of it that serves any bot game and names none: the crates
+under `platform/` (the bot runner, replays, the coordinator, the worker, ratings, the seam `ibc-game` and the
+test game). It meets a game only through `ibc_game::Game` and, outside a game, `ibc_game::GameInfo`. A
+platform crate depends on platform crates only (`cargo xtask deps`).
+
+**The game** (the title). The game this repository puts on the platform, the shooter: the crates under `game/`
+(engine, bot ABI, native harness, tools, the CLI's game module `game/cli`), with `sdk/`, `bots/`, `maps/` and
+`rules/`. "A game" and "games" are always played games (**Game**, above); where "the game" could be read as
+one of them, say "the shooter". A fork replaces it (`docs/FORKING.md`).
+
+**Binding** (app). A crate that puts the game on the platform and so depends on both: the binaries under `apps/`
+(`ibc`, and `ibc-coordinator` in package `ibc-server`) and `xtask`. Which game they link is the one line
+`the-game` in the root `Cargo.toml`.
+
+**Test game.** `ibc-testgame` (`platform/testgame`): the smallest game behind `ibc_game::Game`, which the
+platform's own tests play so that they need no real game. It is never played on a ladder; it is also the worked
+example of what a game must provide.
 
 ## Versions
 
@@ -418,7 +446,7 @@ kit 0 and nine kits with abilities (`docs/rules/abilities.md`).
 # Combat (v0)
 
 How guns work, exactly. `docs/RULES.md` has the overview; this page has the formulas the engine uses
-(`crates/engine/src/combat/`), the weapon values and what they add up to. All numbers come from
+(`game/engine/src/combat/`), the weapon values and what they add up to. All numbers come from
 `rules/weapons.toml`, which bots read at runtime through `T_WEAPON`. Nothing in gunplay is random.
 
 Units: 1024 per tile, 65536 angle units per turn, time in ticks. All arithmetic is integer; `/` rounds
@@ -661,7 +689,7 @@ Roles:
 
 ## Time to kill
 
-Measured by `crates/engine/tests/combat_ttk.rs` in the engine, not computed: ticks from the first `A_FIRE`
+Measured by `game/engine/tests/combat_ttk.rs` in the engine, not computed: ticks from the first `A_FIRE`
 until a stationary target dies. The shooter stands, pulls whenever the weapon is ready and the pellets nearest
 the aim would still land on the target, and reloads when empty. "After running" means it strafed across the
 line of fire at the weapon's top speed for eight ticks just before the first pull, so that pull starts up
@@ -1142,7 +1170,7 @@ tick the ability happens in.
 
 # Bot ABI v1
 
-The single source of truth is [`crates/abi/src/lib.rs`](../crates/abi/src/lib.rs): every id, record layout and
+The single source of truth is [`game/abi/src/lib.rs`](../game/abi/src/lib.rs): every id, record layout and
 error code is defined and documented there. This page explains the conventions.
 
 **The ABI is frozen.** Changes are additive only: new ids go at the end of their group, new record fields go at
@@ -1222,7 +1250,7 @@ clock and random source, empty args and environment. There is no filesystem, net
   `UnitInfo.blind`, as before.
 - **Actions are intents.** `act` validates what it can immediately and returns an error code, but the action
   resolves with everyone else's when the tick is stepped. One move, one facing and one primary action per tick.
-  A unit gets at most 64 accepted actions a tick (`MAX_ACTS` in `crates/engine`); later calls return
+  A unit gets at most 64 accepted actions a tick (`MAX_ACTS` in `game/engine`); later calls return
   `ERR_NOT_ALLOWED` and change nothing.
 - **Rules are data.** Read `T_RULES_CORE`, `T_WEAPON`, `T_ABILITY`, `T_ITEM`, `T_KIT` instead of hard-coding numbers;
   balance patches change them without changing the ABI.
@@ -1230,7 +1258,7 @@ clock and random source, empty args and environment. There is no filesystem, net
   so compiled bots keep their layout. `WeaponRules._reserved0` was `move_spread` (movement no longer adds spread).
 - **Fuel.** Each host call costs its `FUEL_*` constant on top of the instructions executed, paid before its
   arguments are checked: `debug_draw` 140, `fd_write` 5 per iovec, `random_get` 2 per 8 bytes, and the
-  constants in `crates/abi` for the rest. `end_turn`, `fuel_remaining`, `log` and the other WASI calls are
+  constants in `game/abi` for the rest. `end_turn`, `fuel_remaining`, `log` and the other WASI calls are
   free. An `ibc` call that costs at least what is left of the turn waits for the next turn, so it acts on
   the tick that pays for it; one that costs a whole turn's budget or more takes what is left and owes the
   rest, and goes through once the following turns have paid it. A WASI call is paid like an instruction: at
@@ -1278,7 +1306,7 @@ still loads and reads the prefix of each record it knows; what changed is what s
 ## For engine and SDK authors
 
 - New mechanics must fit the existing tables and action kinds. If you believe you need a new id, stop and raise
-  it; do not edit `crates/abi` from a feature branch.
+  it; do not edit `game/abi` from a feature branch.
 - The engine implements `ibc_abi::Host`. The wasm runner and the native sim both call only that trait, so a bot
   behaves the same in both.
 
@@ -1286,7 +1314,7 @@ still loads and reads the prefix of each record it knows; what changed is what s
 
 <!-- part: docs/generated/rules.md -->
 
-<!-- Generated by `cargo xtask docs` from `rules/*.toml` (through `ibc_engine::Ruleset`) and `crates/abi/src/lib.rs`. Do not edit: change the source and regenerate. CI runs `cargo xtask docs --check`. -->
+<!-- Generated by `cargo xtask docs` from `rules/*.toml` (through `ibc_engine::Ruleset`) and `game/abi/src/lib.rs`. Do not edit: change the source and regenerate. CI runs `cargo xtask docs --check`. -->
 
 # Ruleset reference
 
@@ -1586,7 +1614,7 @@ A new weapon needs exactly one new block:  name = "<weapon name>", kind = 1, pri
 
 <!-- part: docs/generated/abi.md -->
 
-<!-- Generated by `cargo xtask docs` from `crates/abi/src/lib.rs`. Do not edit: change the source and regenerate. CI runs `cargo xtask docs --check`. -->
+<!-- Generated by `cargo xtask docs` from `game/abi/src/lib.rs`. Do not edit: change the source and regenerate. CI runs `cargo xtask docs --check`. -->
 
 # Bot ABI reference
 

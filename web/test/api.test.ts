@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Api, ApiError, buildUrl, listOf, normalizeLadder, normalizeMatches, parseRetryAfter, toApiError } from "../src/api";
+import { Api, ApiError, buildUrl, parseRetryAfter, toApiError } from "../src/api";
 import { loadSession } from "../src/session";
 
 interface Call {
@@ -27,14 +27,11 @@ describe("errors", () => {
     expect(e.status).toBe(409);
     expect(e.code).toBe("conflict");
     expect(e.message).toBe("name taken");
-    expect(e.unavailable).toBe(false);
   });
 
-  it("treats a bare 404 or no_route as an endpoint that is not there yet", () => {
-    expect(toApiError(404, null, "").unavailable).toBe(true);
-    expect(toApiError(404, null, '{"error":"no_route","message":"no such endpoint"}').unavailable).toBe(true);
-    expect(toApiError(405, null, "").unavailable).toBe(true);
-    expect(toApiError(404, null, '{"error":"not_found","message":"no match \\"x\\""}').unavailable).toBe(false);
+  it("keeps the status line when the body is not the API's", () => {
+    const e = toApiError(404, null, "");
+    expect([e.status, e.code, e.message]).toEqual([404, "", "HTTP 404"]);
   });
 
   it("takes the retry time from the header, else the body, for 429 only", () => {
@@ -89,6 +86,23 @@ describe("client", () => {
     expect(calls[0]!.init.body).toBe(wasm);
   });
 
+  it("reads whether games are played on maps", async () => {
+    const none = fakeFetch({ "GET /v1/config": [200, { scenarios: "none" }] });
+    expect(await new Api({ fetch: none.fetch }).config()).toEqual({ scenarios: "none" });
+    const broken = fakeFetch({ "GET /v1/config": [500, { error: "internal", message: "db down" }] });
+    await expect(new Api({ fetch: broken.fetch }).config()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("reads list endpoints from their key", async () => {
+    const { fetch } = fakeFetch({
+      "GET /v1/maps": [200, { maps: [{ name: "crossfire", sha256: "ab", in_pool: true }] }],
+      "GET /v1/admin/audit": [200, { entries: [{ seq: 1 }] }],
+    });
+    const api = new Api({ fetch });
+    expect((await api.maps()).map((m) => m.name)).toEqual(["crossfire"]);
+    expect(await api.adminAudit()).toEqual([{ seq: 1 }]);
+  });
+
   it("throws ApiError with the server's message", async () => {
     const { fetch } = fakeFetch({
       "POST /v1/scrims": [429, { error: "quota_exceeded", message: "100 of 100 used" }, { "Retry-After": "600" }],
@@ -98,32 +112,6 @@ describe("client", () => {
     expect(err.status).toBe(429);
     expect(err.message).toBe("100 of 100 used");
     expect(err.retryAfter).toBe(600);
-  });
-});
-
-describe("normalisers", () => {
-  it("reads the contract ladder and the older snapshot", () => {
-    const contract = normalizeLadder([
-      { rank: 1, team_id: "a", team_name: "Alpha", rating: 1612, tier: "Gold", provisional: false, games: 30 },
-    ]);
-    expect(contract[0]).toMatchObject({ team_name: "Alpha", tier: "Gold", rating: 1612, games: 30 });
-    const old = normalizeLadder({
-      teams: [{ rank: 1, team_id: "b", name: "Beta", rating: 1500, provisional: true, games: 0, wins: 0, losses: 0, draws: 0 }],
-    });
-    expect(old[0]).toMatchObject({ team_name: "Beta", tier: null, provisional: true, wins: 0 });
-    expect(normalizeLadder(null)).toEqual([]);
-  });
-
-  it("reads match pages and bare lists", () => {
-    expect(normalizeMatches({ matches: [{ match_id: "m" }], next: "m" }).next).toBe("m");
-    expect(normalizeMatches([{ match_id: "m" }]).matches).toHaveLength(1);
-  });
-
-  it("finds the list in a wrapped response", () => {
-    expect(listOf([1], "x")).toEqual([1]);
-    expect(listOf({ x: [2] }, "x")).toEqual([2]);
-    expect(listOf({ total: 3, rows: [4] }, "x")).toEqual([4]);
-    expect(listOf({}, "x")).toEqual([]);
   });
 });
 
@@ -142,12 +130,16 @@ describe("session", () => {
   });
 
   it("falls back to GET team for a team or organiser token", async () => {
-    const team = fakeFetch({ "GET /v1/team": [200, { team_id: "t1", name: "Alpha", live_submission: null }] });
+    const noUser: [number, unknown] = [403, { error: "user_required", message: "this endpoint needs a user" }];
+    const team = fakeFetch({
+      "GET /v1/me": noUser,
+      "GET /v1/team": [200, { team_id: "t1", name: "Alpha", live_submission: null }],
+    });
     expect(await loadSession(new Api({ fetch: team.fetch, token: () => "ibt" }))).toMatchObject({
       via: "token",
       team: { id: "t1", name: "Alpha" },
     });
-    const admin = fakeFetch({ "GET /v1/team": [200, { admin: true }] });
+    const admin = fakeFetch({ "GET /v1/me": noUser, "GET /v1/team": [200, { admin: true }] });
     expect(await loadSession(new Api({ fetch: admin.fetch, token: () => "adm" }))).toMatchObject({
       via: "token",
       isAdmin: true,

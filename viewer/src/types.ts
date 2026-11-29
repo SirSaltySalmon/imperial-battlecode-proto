@@ -1,5 +1,5 @@
-// Shapes and ids the viewer reads. Ids mirror `crates/abi/src/lib.rs`; the frame shape mirrors
-// `frame_json` in `crates/engine/src/host.rs`; `Header` mirrors `crates/replay/src/lib.rs`.
+// Shapes and ids the viewer reads. Ids mirror `game/abi/src/lib.rs`; the frame shape mirrors
+// `frame_json` in `game/engine/src/host.rs`; `Header` mirrors `platform/replay/src/lib.rs`.
 
 /** Fixed-point units per tile. */
 export const TILE = 1024;
@@ -159,17 +159,18 @@ export interface EventFrame {
   value: number;
   /**
    * What the target alone learned of where a hit came from (`EVENT_DAMAGE`, `EVENT_EFFECT`): the angle from it
-   * back along a bullet or towards an effect's centre, else -1. Absent from older engine builds.
+   * back along a bullet or towards an effect's centre, else -1.
    */
-  dir?: number;
+  dir: number;
   /** The effect's centre for an effect's hit, else -2147483648 (a bullet never tells where its shooter is). */
-  src_x?: number;
-  src_y?: number;
+  src_x: number;
+  src_y: number;
 }
 
 /**
- * What a unit carries, added to frames by `crates/engine-wasm/src/view.rs` (absent from older engine builds).
- * Indexed like the abilities and weapon slots of the rules: slot 0 primary / signature, slot 1 sidearm / bought.
+ * What a unit carries, added to frames by `game/engine-wasm/src/view.rs` (so absent from the frames `ibc play`
+ * sends). Indexed like the abilities and weapon slots of the rules: slot 0 primary / signature, slot 1 sidearm /
+ * bought.
  */
 export interface LoadoutFrame {
   id: number;
@@ -199,8 +200,7 @@ export interface Frame {
   charge: { state: number; x: number; y: number };
   units: UnitFrame[];
   projectiles: ProjectileFrame[];
-  /** Absent from frames of engines before trails. */
-  trails?: TrailFrame[];
+  trails: TrailFrame[];
   effects: EffectFrame[];
   drops: DropFrame[];
   events: EventFrame[];
@@ -215,11 +215,18 @@ export interface BotInfo {
   fuel_multiplier: number;
 }
 
+/** One named text the rules were parsed from (for this game, `rules/<name>.toml`). */
+export interface RuleSource {
+  name: string;
+  text: string;
+}
+
 export interface Header {
   engine_version: string;
   ruleset_hash: string;
-  map_hash: string;
-  map_text: string;
+  scenario_hash: string;
+  /** The text of the scenario the match was played in: for this game, the map (`.ibcmap`). */
+  scenario: string;
   /** u64; kept as the decimal text of the JSON so no precision is lost. */
   seed: string;
   wasmtime_version: string;
@@ -230,8 +237,8 @@ export interface Header {
   team_size: number;
   /** Teams whose memory writes, logs, fuel and debug drawings were removed from this file. */
   redacted: [boolean, boolean];
-  /** The rules TOML texts; the engine turns them into `Engine.rules()`. Absent in some replays. */
-  rules?: { core: string; weapons: string; abilities: string; economy: string };
+  /** The rules texts by name, in order; the engine turns them into `Engine.rules()`. Absent in some replays. */
+  rules?: RuleSource[];
 }
 
 export type Vec2 = [number, number];

@@ -8,7 +8,7 @@ description = "Rust bot SDK for Imperial Battlecode (wasm bots + native simulati
 [workspace]
 
 [dependencies]
-ibc-abi = { path = "../../crates/abi" }
+ibc-abi = { path = "../../game/abi" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ibc-abi = { path = "../../crates/abi", features = ["host"] }
+ibc-abi = { path = "../../game/abi", features = ["host"] }

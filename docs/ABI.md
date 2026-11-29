@@ -1,6 +1,6 @@
 # Bot ABI v1
 
-The single source of truth is [`crates/abi/src/lib.rs`](../crates/abi/src/lib.rs): every id, record layout and
+The single source of truth is [`game/abi/src/lib.rs`](../game/abi/src/lib.rs): every id, record layout and
 error code is defined and documented there. This page explains the conventions.
 
 **The ABI is frozen.** Changes are additive only: new ids go at the end of their group, new record fields go at
@@ -80,7 +80,7 @@ clock and random source, empty args and environment. There is no filesystem, net
   `UnitInfo.blind`, as before.
 - **Actions are intents.** `act` validates what it can immediately and returns an error code, but the action
   resolves with everyone else's when the tick is stepped. One move, one facing and one primary action per tick.
-  A unit gets at most 64 accepted actions a tick (`MAX_ACTS` in `crates/engine`); later calls return
+  A unit gets at most 64 accepted actions a tick (`MAX_ACTS` in `game/engine`); later calls return
   `ERR_NOT_ALLOWED` and change nothing.
 - **Rules are data.** Read `T_RULES_CORE`, `T_WEAPON`, `T_ABILITY`, `T_ITEM`, `T_KIT` instead of hard-coding numbers;
   balance patches change them without changing the ABI.
@@ -88,7 +88,7 @@ clock and random source, empty args and environment. There is no filesystem, net
   so compiled bots keep their layout. `WeaponRules._reserved0` was `move_spread` (movement no longer adds spread).
 - **Fuel.** Each host call costs its `FUEL_*` constant on top of the instructions executed, paid before its
   arguments are checked: `debug_draw` 140, `fd_write` 5 per iovec, `random_get` 2 per 8 bytes, and the
-  constants in `crates/abi` for the rest. `end_turn`, `fuel_remaining`, `log` and the other WASI calls are
+  constants in `game/abi` for the rest. `end_turn`, `fuel_remaining`, `log` and the other WASI calls are
   free. An `ibc` call that costs at least what is left of the turn waits for the next turn, so it acts on
   the tick that pays for it; one that costs a whole turn's budget or more takes what is left and owes the
   rest, and goes through once the following turns have paid it. A WASI call is paid like an instruction: at
@@ -136,6 +136,6 @@ still loads and reads the prefix of each record it knows; what changed is what s
 ## For engine and SDK authors
 
 - New mechanics must fit the existing tables and action kinds. If you believe you need a new id, stop and raise
-  it; do not edit `crates/abi` from a feature branch.
+  it; do not edit `game/abi` from a feature branch.
 - The engine implements `ibc_abi::Host`. The wasm runner and the native sim both call only that trait, so a bot
   behaves the same in both.

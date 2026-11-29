@@ -1,0 +1,20 @@
+[package]
+name = "ibc-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The `ibc-coordinator` binary: the platform's coordinator (ibc-coordinator) running a ladder of the game."
+
+[[bin]]
+name = "ibc-coordinator"
+path = "src/main.rs"
+
+[dependencies]
+ibc-coordinator = { workspace = true }
+ibc-game = { workspace = true }
+the-game = { workspace = true }
+anyhow = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+wat = "1"
