@@ -96,16 +96,22 @@ pub fn matches(opts: &Opts, a: MatchArgs) -> CliResult<()> {
         if rows.is_empty() {
             println!("no matches");
         }
+        // A game played without maps has none: the column is left out when no listed match has one.
+        let maps = rows.iter().any(|m| m["map"].is_string());
         for m in &rows {
             let result = match m["outcome"].as_str() {
                 Some(o) => format!("{o} {}", t(m, "score")),
                 None => s(m, "state").to_string(),
             };
+            let map = if maps {
+                format!("{:<14} ", s(m, "map"))
+            } else {
+                String::new()
+            };
             println!(
-                "{:<24} {:<10} {:<14} {} vs {}  {result}",
+                "{:<24} {:<10} {map}{} vs {}  {result}",
                 s(m, "match_id"),
                 s(m, "kind"),
-                s(m, "map"),
                 s(&m["bot_a"], "name"),
                 s(&m["bot_b"], "name"),
             );

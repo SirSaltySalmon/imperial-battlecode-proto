@@ -52,7 +52,9 @@ pub struct MatchSpec {
     pub patch: Patch,
     pub bot_a: BotRef,
     pub bot_b: BotRef,
-    pub map: BlobRef,
+    /// Absent for a game played without a map.
+    #[serde(default)]
+    pub map: Option<BlobRef>,
     /// u64 as a JSON integer; serde_json parses it exactly, never through a double.
     pub seed: u64,
     #[serde(default)]
@@ -139,6 +141,17 @@ mod tests {
         );
         assert_eq!(Lease::from_value(&v).unwrap().job_id, "j");
         assert_eq!(m.patch.dir_name().unwrap(), "0.1.0-00d2cae8a4f4c61b-51.0.0");
+        assert_eq!(m.map.unwrap().sha256, "m");
+    }
+
+    #[test]
+    fn a_job_may_have_no_map() {
+        let m: MatchSpec = serde_json::from_str(
+            r#"{"patch":{"engine":"0.1.0","ruleset_hash":"00","wasmtime":"51.0.0"},
+                "bot_a":{"sha256":"a"},"bot_b":{"sha256":"b"},"seed":7}"#,
+        )
+        .unwrap();
+        assert!(m.map.is_none());
     }
 
     #[test]

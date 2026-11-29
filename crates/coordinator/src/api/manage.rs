@@ -1,6 +1,7 @@
 //! Team and organiser endpoints: teams, submissions, maps, the patch, series, the job queue, workers.
 
 use super::{auth_admin, auth_team_or_admin, parse, AppState, Caller};
+use crate::config::Scenarios;
 use crate::db::{self, jobs, league, NewSubmission, TeamRow};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{BotRef, Class, JobSpec, MapRef, Patch};
@@ -493,7 +494,8 @@ struct EnqueueReq {
     patch: Option<Patch>,
     bot_a: BotRef,
     bot_b: BotRef,
-    map: MapRef,
+    /// Required unless games are played without maps (`scenarios = none`).
+    map: Option<MapRef>,
     seed: u64,
     max_ticks: Option<u32>,
 }
@@ -512,11 +514,16 @@ pub async fn enqueue_job(
         Some(name) => Class::parse(name)
             .ok_or_else(|| ApiError::bad_request(format!("unknown class {name:?}")))?,
     };
-    for (what, sha) in [
-        ("bot_a", &req.bot_a.sha256),
-        ("bot_b", &req.bot_b.sha256),
-        ("map", &req.map.sha256),
-    ] {
+    if req.map.is_none() && app.cfg.scenarios == Scenarios::Required {
+        return Err(ApiError::bad_request(
+            "map is required: this ladder's games are played on maps",
+        ));
+    }
+    let map = req.map.as_ref().map(|m| ("map", &m.sha256));
+    for (what, sha) in [("bot_a", &req.bot_a.sha256), ("bot_b", &req.bot_b.sha256)]
+        .into_iter()
+        .chain(map)
+    {
         if !app.blobs.exists(sha) {
             return Err(ApiError::bad_request(format!(
                 "{what}: no blob {sha} (upload it first)"

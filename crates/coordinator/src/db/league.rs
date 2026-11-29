@@ -42,7 +42,8 @@ fn map_usage(tx: &Transaction, pool: &[(String, String)]) -> ApiResult<Vec<u64>>
         .collect()
 }
 
-/// Games the two teams played against each other on each map of `pool` since `since`, in pool order.
+/// Games the two teams played against each other on each map of `pool` since `since`, in pool order. A game
+/// without a map (`map_name` empty) was played on none of them.
 fn pair_map_usage(
     tx: &Transaction,
     pool: &[(String, String)],
@@ -53,6 +54,7 @@ fn pair_map_usage(
     let mut st = tx.prepare_cached(
         "SELECT g.map_name, COUNT(*) FROM games g JOIN series s ON s.id = g.series_id
          WHERE ((s.team_a = ?1 AND s.team_b = ?2) OR (s.team_a = ?2 AND s.team_b = ?1)) AND g.created_at > ?3
+           AND g.map_name != ''
          GROUP BY g.map_name",
     )?;
     let rows = st.query_map(params![a, b, since], |r| {
@@ -81,6 +83,17 @@ pub enum Sides {
     B,
 }
 
+/// Where the games of a series are played.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SeriesMaps {
+    /// The pool, least-used maps first (409 `no_maps` while it is empty).
+    Pool,
+    /// `(name, sha256)` played in turn, cycling.
+    Named(Vec<(String, String)>),
+    /// On no map (`scenarios = none`). The games store an empty `map_name`.
+    Without,
+}
+
 /// Everything a series is created from. The submissions are pinned on the series and its jobs.
 pub struct SeriesSpec<'a> {
     pub kind: &'a str,
@@ -89,8 +102,7 @@ pub struct SeriesSpec<'a> {
     pub sub_a: SubmissionRow,
     pub sub_b: SubmissionRow,
     pub games: i64,
-    /// `(name, sha256)` played in turn, cycling; `None`: the pool, least-used maps first.
-    pub maps: Option<Vec<(String, String)>>,
+    pub maps: SeriesMaps,
     pub sides: Sides,
     /// The team whose unranked quota the games count against.
     pub requested_by: Option<&'a str>,
@@ -112,33 +124,38 @@ pub fn require_live(tx: &Transaction, team: &TeamRow) -> ApiResult<SubmissionRow
     })
 }
 
-/// Create a series between the live submissions of two teams (see `create_series_with`).
-pub fn create_series(
+/// The maps a series is planned over with their usage so far, overall and by the two teams (all empty for a
+/// series on no map). 409 `no_maps` for a series that needs maps and has none.
+fn series_pool(
     tx: &Transaction,
-    kind: &str,
-    team_a: &TeamRow,
-    team_b: &TeamRow,
-    games: i64,
-    requested_by: Option<&str>,
+    spec: &SeriesSpec,
     now: i64,
-) -> ApiResult<(String, usize)> {
-    let spec = SeriesSpec {
-        kind,
-        team_a,
-        team_b,
-        sub_a: require_live(tx, team_a)?,
-        sub_b: require_live(tx, team_b)?,
-        games,
-        maps: None,
-        sides: Sides::Alternate,
-        requested_by,
+) -> ApiResult<(Vec<(String, String)>, Vec<u64>, Vec<u64>)> {
+    let (pool, usage, pair) = match &spec.maps {
+        SeriesMaps::Without => return Ok((Vec::new(), Vec::new(), Vec::new())),
+        SeriesMaps::Named(maps) => (maps.clone(), vec![0; maps.len()], Vec::new()),
+        SeriesMaps::Pool => {
+            let mut pool = Vec::new();
+            for map in pool_maps(tx)? {
+                if map_is_public(tx, &map.0)? {
+                    pool.push(map);
+                }
+            }
+            let usage = map_usage(tx, &pool)?;
+            let (a, b) = (&spec.team_a.id, &spec.team_b.id);
+            let pair = pair_map_usage(tx, &pool, a, b, now - 86_400_000)?;
+            (pool, usage, pair)
+        }
     };
-    create_series_with(tx, &spec, now)
+    if pool.is_empty() {
+        return Err(ApiError::conflict("no_maps", "the map pool is empty"));
+    }
+    Ok((pool, usage, pair))
 }
 
 /// Create a series and queue its games, planned by `ibc_rating::plan_series`: the maps of the pool the two
 /// teams played least against each other in the last 24 h, least-used first among those (unless the spec
-/// names maps), engine slots alternating from a coin flip (unless the spec fixes
+/// names maps, or plays on none), engine slots alternating from a coin flip (unless the spec fixes
 /// them), seeds from the series id and game index. Returns the series id and how many of its games were
 /// already in the result cache.
 pub fn create_series_with(
@@ -166,23 +183,7 @@ pub fn create_series_with(
         .ok_or_else(|| ApiError::bad_request("a series has at least one game"))?;
     let patch = current_patch(tx)?
         .ok_or_else(|| ApiError::conflict("no_patch", "no current patch is set"))?;
-    let (pool, usage, pair_usage) = match &spec.maps {
-        Some(maps) => (maps.clone(), vec![0; maps.len()], Vec::new()),
-        None => {
-            let mut pool = Vec::new();
-            for map in pool_maps(tx)? {
-                if map_is_public(tx, &map.0)? {
-                    pool.push(map);
-                }
-            }
-            let usage = map_usage(tx, &pool)?;
-            let pair = pair_map_usage(tx, &pool, &team_a.id, &team_b.id, now - 86_400_000)?;
-            (pool, usage, pair)
-        }
-    };
-    if pool.is_empty() {
-        return Err(ApiError::conflict("no_maps", "the map pool is empty"));
-    }
+    let (pool, usage, pair_usage) = series_pool(tx, spec, now)?;
 
     let id = format!("s{}", random_hex(8));
     tx.execute(
@@ -202,7 +203,7 @@ pub fn create_series_with(
         games,
     );
     let bot = |s: &SubmissionRow| BotRef::submission(s.sha256.clone(), s.language.clone());
-    let from_rotation = spec.maps.is_none();
+    let from_rotation = matches!(spec.maps, SeriesMaps::Pool);
     let mut cache_hits = 0;
     for g in &plan.games {
         let swapped = match spec.sides {
@@ -211,10 +212,11 @@ pub fn create_series_with(
             Sides::B => true,
         };
         let map = match spec.maps {
-            Some(_) => g.index as usize % pool.len(),
-            None => g.map as usize,
-        };
-        let (map_name, map_sha) = &pool[map];
+            SeriesMaps::Named(_) => Some(g.index as usize % pool.len()),
+            SeriesMaps::Pool | SeriesMaps::Without => g.map.map(|m| m as usize),
+        }
+        .map(|m| &pool[m]);
+        let map_name = map.map_or("", |(name, _)| name.as_str());
         let (bot_a, bot_b) = if swapped {
             (bot(&sub_b), bot(&sub_a))
         } else {
@@ -224,9 +226,9 @@ pub fn create_series_with(
             patch: patch.clone(),
             bot_a,
             bot_b,
-            map: MapRef {
-                sha256: map_sha.clone(),
-            },
+            map: map.map(|(_, sha256)| MapRef {
+                sha256: sha256.clone(),
+            }),
             seed: g.seed,
             max_ticks: None,
         }
@@ -529,8 +531,9 @@ pub fn record_batch(
 
 // ---- views ----
 
+// A game without a map stores an empty `map_name`: the views show `null`.
 const MATCH_SQL: &str = "
-SELECT g.id, g.series_id, g.idx, g.map_name, g.seed, g.swapped, s.kind, s.team_a, ta.name, s.team_b, tb.name,
+SELECT g.id, g.series_id, g.idx, NULLIF(g.map_name, ''), g.seed, g.swapped, s.kind, s.team_a, ta.name, s.team_b, tb.name,
        j.state, j.result, j.replay_sha256, j.verified, g.created_at, j.finished_at, j.id, j.error
 FROM games g JOIN series s ON s.id = g.series_id JOIN teams ta ON ta.id = s.team_a JOIN teams tb ON tb.id = s.team_b
 JOIN jobs j ON j.id = g.job_id";
@@ -602,7 +605,7 @@ fn match_view(r: &rusqlite::Row, detail: Option<&Viewer>) -> rusqlite::Result<Va
     let id: String = r.get(0)?;
     let mut v = json!({
         "match_id": id, "series_id": r.get::<_, String>(1)?, "index": r.get::<_, i64>(2)?,
-        "kind": r.get::<_, String>(6)?, "map": r.get::<_, String>(3)?,
+        "kind": r.get::<_, String>(6)?, "map": r.get::<_, Option<String>>(3)?,
         "seed": r.get::<_, String>(4)?.parse::<u64>().unwrap_or(0),
         "bot_a": bot_a, "bot_b": bot_b, "state": state,
         "winner": if done { result.get("winner").cloned().unwrap_or(Value::Null) } else { Value::Null },

@@ -238,8 +238,9 @@ pub fn bot_wasm(tag: &str) -> Vec<u8> {
     .unwrap()
 }
 
-/// The fake match: the replay is a pure function of the job's inputs, and the bot whose module hash is
-/// lexicographically smaller wins 7-3. A cheating worker returns a different replay and the other winner.
+/// The fake match: the replay is a pure function of the job's inputs (an empty map field for a job without
+/// one), and the bot whose module hash is lexicographically smaller wins 7-3. A cheating worker returns a
+/// different replay and the other winner.
 pub fn fake_result(job: &Value, cheat: bool) -> (Vec<u8>, Value) {
     let (a, b) = (
         job["bot_a"]["sha256"].as_str().unwrap(),
@@ -247,7 +248,7 @@ pub fn fake_result(job: &Value, cheat: bool) -> (Vec<u8>, Value) {
     );
     let mut replay = format!(
         "replay|{a}|{b}|{}|{}",
-        job["map"]["sha256"].as_str().unwrap(),
+        job.get("map").map_or("", |m| m["sha256"].as_str().unwrap()),
         job["seed"]
     )
     .into_bytes();

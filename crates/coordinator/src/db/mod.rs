@@ -149,9 +149,10 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         }
     }
     // `map_usage` is a running count of games per map; fill it once for a data directory that predates it.
+    // A game without a map has an empty `map_name` and counts for no map.
     conn.execute_batch(
         "INSERT INTO map_usage(name, games) SELECT map_name, COUNT(*) FROM games
-           WHERE NOT EXISTS (SELECT 1 FROM map_usage) GROUP BY map_name",
+           WHERE NOT EXISTS (SELECT 1 FROM map_usage) AND map_name != '' GROUP BY map_name",
     )
 }
 

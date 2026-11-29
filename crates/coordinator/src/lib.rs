@@ -169,7 +169,16 @@ impl App {
         Ok(())
     }
 
-    /// Create a series, queue its games and close it at once if every game was a cache hit.
+    /// Where series get their maps unless a request names them: the pool, or none when games are played
+    /// without maps.
+    pub fn series_maps(&self) -> db::league::SeriesMaps {
+        match self.cfg.scenarios {
+            config::Scenarios::Required => db::league::SeriesMaps::Pool,
+            config::Scenarios::None => db::league::SeriesMaps::Without,
+        }
+    }
+
+    /// Create a series between the live submissions of two teams (`new_series_with`), sides alternating.
     pub fn new_series(
         &self,
         tx: &rusqlite::Transaction,
@@ -180,12 +189,21 @@ impl App {
         requested_by: Option<&str>,
         now: i64,
     ) -> ApiResult<String> {
-        let (id, cache_hits) = db::league::create_series(tx, kind, a, b, games, requested_by, now)?;
-        self.after_series_created(tx, cache_hits, now)?;
-        Ok(id)
+        let spec = db::league::SeriesSpec {
+            kind,
+            team_a: a,
+            team_b: b,
+            sub_a: db::league::require_live(tx, a)?,
+            sub_b: db::league::require_live(tx, b)?,
+            games,
+            maps: self.series_maps(),
+            sides: db::league::Sides::Alternate,
+            requested_by,
+        };
+        self.new_series_with(tx, &spec, now)
     }
 
-    /// Create a series from an explicit spec (a scrim), as `new_series` does.
+    /// Create a series, queue its games and close it at once if every game was a cache hit.
     pub fn new_series_with(
         &self,
         tx: &rusqlite::Transaction,
@@ -193,16 +211,6 @@ impl App {
         now: i64,
     ) -> ApiResult<String> {
         let (id, cache_hits) = db::league::create_series_with(tx, spec, now)?;
-        self.after_series_created(tx, cache_hits, now)?;
-        Ok(id)
-    }
-
-    fn after_series_created(
-        &self,
-        tx: &rusqlite::Transaction,
-        cache_hits: usize,
-        now: i64,
-    ) -> ApiResult<()> {
         bump(&self.counters.cache_hits, cache_hits);
         if cache_hits > 0 {
             db::league::finalize_ready(
@@ -212,7 +220,7 @@ impl App {
                 self.cfg.ladder_snapshots_kept,
             )?;
         }
-        Ok(())
+        Ok(id)
     }
 
     /// How many ranked series the live workers can play in one scheduler round

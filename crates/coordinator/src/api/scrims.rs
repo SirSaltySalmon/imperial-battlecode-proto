@@ -6,7 +6,8 @@
 //! the archive stays private (nobody can list or count another team's versions).
 
 use super::{auth_team_or_admin, parse, AppState, Caller};
-use crate::db::league::{self, SeriesSpec, Sides, Viewer};
+use crate::config::Scenarios;
+use crate::db::league::{self, SeriesMaps, SeriesSpec, Sides, Viewer};
 use crate::db::{self, scrims};
 use crate::error::{ApiError, ApiResult};
 use crate::util::now_ms;
@@ -24,7 +25,7 @@ struct ScrimReq {
     /// Maps to play, each a full match; default 1.
     games: Option<i64>,
     /// Pool maps by name, played in turn (cycling if shorter than `games`). Default: the pool, least-used
-    /// maps first.
+    /// maps first. Refused when games are played without maps (`scenarios = none`).
     maps: Option<Vec<String>>,
     /// Engine slot of the requester: `"a"`, `"b"` or `"alternate"` (default).
     sides: Option<String>,
@@ -69,6 +70,11 @@ pub async fn create(
         )));
     }
     let sides = parse_sides(req.sides.as_deref())?;
+    if req.maps.is_some() && app.cfg.scenarios == Scenarios::None {
+        return Err(ApiError::bad_request(
+            "this ladder's games are played without maps: leave `maps` out",
+        ));
+    }
     if req.maps.as_ref().is_some_and(|m| m.is_empty()) {
         return Err(ApiError::bad_request(
             "maps, when given, names at least one map",
@@ -77,13 +83,13 @@ pub async fn create(
     let now = now_ms();
     let view = app.db.tx(|tx| {
         let maps = match &req.maps {
-            Some(names) => Some(
+            Some(names) => SeriesMaps::Named(
                 names
                     .iter()
                     .map(|name| scrims::pool_map(tx, name))
                     .collect::<ApiResult<Vec<_>>>()?,
             ),
-            None => None,
+            None => app.series_maps(),
         };
         let opponent = db::find_team(tx, &req.opponent_team_id)?;
         if opponent.id == me.id {

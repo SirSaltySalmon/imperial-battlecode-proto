@@ -40,6 +40,8 @@ pub struct Config {
     /// Largest accepted blob upload (replays) and request body in general.
     pub max_blob_bytes: usize,
     pub max_map_bytes: usize,
+    /// Whether every game is played on a map of the pool (the shooter) or games are played without maps.
+    pub scenarios: Scenarios,
 
     /// Games of unranked series (scrims) a team may request per rolling 24 h.
     pub unranked_daily_games: i64,
@@ -108,6 +110,17 @@ pub struct Config {
     pub distribution_file: Option<std::path::PathBuf>,
 }
 
+/// The `scenarios` setting (`--scenarios`, `IBC_SCENARIOS`): what a game is played on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Scenarios {
+    /// Every game is played on a map: series take theirs from the pool (409 `no_maps` while it is empty)
+    /// and a stand-alone job names one.
+    Required,
+    /// Games are played without maps: series are planned without the pool, their games and jobs carry no
+    /// map, and a scrim that names maps is refused. Tournaments still name theirs.
+    None,
+}
+
 /// Ladder tiers, lowest first. Iron is everything below `tier_floors[0]`.
 pub const TIERS: [&str; 9] = [
     "Iron",
@@ -146,6 +159,7 @@ impl Default for Config {
             rules: ibc_engine::Ruleset::builtin(),
             max_blob_bytes: 64 << 20,
             max_map_bytes: 1 << 20,
+            scenarios: Scenarios::Required,
             unranked_daily_games: 100,
             max_series_games: 20,
             max_scrim_games: 5,
