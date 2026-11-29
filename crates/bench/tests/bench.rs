@@ -669,7 +669,7 @@ fn recorded_native_replay_verifies_and_explains_itself() {
     let map = &maps()[0];
     let replay =
         record_native(&map.text, 3, "rusher", "holder", ibc_sim::DEFAULT_MAX_TICKS).unwrap();
-    ibc_replay::verify(&replay).expect("recorded replay re-simulates");
+    ibc_replay::verify::<ibc_engine::Match>(&replay).expect("recorded replay re-simulates");
     let sim = ibc_sim::run(&map.text, 3, "rusher", "holder", ibc_sim::DEFAULT_MAX_TICKS).unwrap();
     assert_eq!(
         (replay.header.result.score, replay.header.result.ticks),

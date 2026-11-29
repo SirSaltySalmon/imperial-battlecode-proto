@@ -4,7 +4,6 @@
 //! `_start` never returns and calls the import `end_turn` once per tick. See `vm` for the fuel model and the
 //! host calls, `stack` for the recursion limit and `wasi` for the (deterministic, hand-written) WASI shim.
 
-mod record;
 mod stack;
 mod vm;
 mod wasi;
@@ -12,7 +11,8 @@ mod wasi;
 use anyhow::{anyhow, bail, Context as _, Result};
 use ibc_game::{Game, Rules};
 use ibc_replay::{
-    hash_hex, sha256_hex, BotInfo, Fault, MatchResult, Record, Replay, ReplayWriter, Summary, TeamFuel, TeamSummary,
+    hash_hex, sha256_hex, BotInfo, Fault, Header, HeaderRules, MatchResult, Record, Replay, ReplayWriter, Summary,
+    TeamFuel, TeamSummary,
 };
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -21,7 +21,6 @@ use vm::{lock, TurnEnd, UnitData, UnitVm};
 use wasmtime::{Collector, Config, Engine, ExternType, Linker, Module};
 
 pub use ibc_game::import_names;
-pub use record::Recorded;
 pub use wasi::SUPPORTED as WASI_IMPORTS;
 
 /// Exact version of the `wasmtime` crate this host is built with (pinned with `=` in Cargo.toml).
@@ -309,12 +308,39 @@ fn load_team_modules<G: Game>(
     Ok((modules, shas))
 }
 
-pub fn run_match<G: Recorded>(cfg: MatchConfig<G>) -> Result<MatchOutput> {
+/// The header of a match about to start, of `units` units in two teams; `ReplayWriter::finish` writes its
+/// result.
+fn header<G: Game>(
+    rules: Option<HeaderRules>,
+    ruleset_hash: &str,
+    scenario_hash: &str,
+    scenario: &str,
+    seed: u64,
+    bots: [BotInfo; 2],
+    units: u32,
+) -> Header {
+    Header {
+        engine_version: G::ENGINE_VERSION.to_string(),
+        ruleset_hash: ruleset_hash.to_string(),
+        scenario_hash: scenario_hash.to_string(),
+        scenario: scenario.to_string(),
+        seed,
+        wasmtime_version: WASMTIME_VERSION.to_string(),
+        abi_version: G::ABI_VERSION,
+        bots,
+        result: MatchResult { winner: None, score: [0, 0], ticks: 0, finished: false },
+        team_size: units / 2,
+        redacted: [false, false],
+        rules,
+    }
+}
+
+pub fn run_match<G: Game>(cfg: MatchConfig<G>) -> Result<MatchOutput> {
     run_driven(cfg, &mut Bots)
 }
 
 /// `run_match` with some units driven by `driver` instead of their bots (see `Driver`).
-pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) -> Result<MatchOutput> {
+pub fn run_driven<G: Game>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) -> Result<MatchOutput> {
     let env = host()?;
     let linker = linker::<G>(env)?;
     let scenario_hash = hash_hex(G::scenario_hash(&cfg.scenario).map_err(|e| anyhow!(e))?);
@@ -331,7 +357,8 @@ pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) 
         bail!("rules: stack_limit {stack_limit} is above what this runner supports ({MAX_STACK_UNITS})");
     }
     let ruleset_hash = hash_hex(Rules::hash(&cfg.rules));
-    let header_rules = record::header_rules::<G>(&cfg.rules);
+    // Read before the rules move into the game.
+    let header_rules = HeaderRules::of(&cfg.rules);
     // Each team's linear memory cap per unit (`memory_bytes` times its language's row).
     let memory_limit = rows.clone().map(|r| usize::try_from(r.memory_cap(limits.memory_bytes)).unwrap_or(usize::MAX));
     let game = Arc::new(Mutex::new(G::new(cfg.rules, &cfg.scenario, cfg.seed).map_err(|e| anyhow!(e))?));
@@ -349,7 +376,7 @@ pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) 
         memory_multiplier: rows[i].memory_milli as f64 / 1000.0,
     };
     let bots = [bot_info(0), bot_info(1)];
-    let header = record::header::<G>(header_rules, &ruleset_hash, &scenario_hash, &cfg.scenario, cfg.seed, bots, n);
+    let header = header::<G>(header_rules, &ruleset_hash, &scenario_hash, &cfg.scenario, cfg.seed, bots, n);
     let mut writer = ReplayWriter::new(header);
 
     let mut units: Vec<UnitStats> = Vec::with_capacity(n as usize);
@@ -367,7 +394,7 @@ pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) 
                      faults: &mut Vec<Fault>| {
         let mut g = lock(&game);
         // Inputs accepted so far stay ahead of the fault in the replay, exactly as they happened.
-        record::take_inputs(writer, &mut *g);
+        writer.inputs(g.take_recorded());
         writer.fault(unit);
         g.fault(unit);
         let tick = g.tick();
@@ -385,8 +412,9 @@ pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) 
 
     for unit in 0..n {
         let team = teams[unit as usize];
-        if !(0..=1).contains(&team) {
-            bail!("engine reported team {team} for unit {unit}");
+        // The replay files private data by this numbering (`Header::team_size`).
+        if n % 2 != 0 || team != (unit >= n / 2) as i32 {
+            bail!("game reported team {team} for unit {unit} of {n}: teams are the first and second half of the ids");
         }
         units.push(UnitStats { team, ..Default::default() });
         let module = match &modules[team as usize] {
@@ -466,7 +494,7 @@ pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) 
             team_fuel[t].max_per_tick = team_fuel[t].max_per_tick.max(tick_fuel[t]);
         }
         let mut g = lock(&game);
-        record::take_inputs(&mut writer, &mut *g);
+        writer.inputs(g.take_recorded());
         writer.draws(g.take_debug());
         g.step();
         let hashes = g.state_hashes();
@@ -524,7 +552,7 @@ pub fn run_driven<G: Recorded>(cfg: MatchConfig<G>, driver: &mut dyn Driver<G>) 
         wasmtime_version: WASMTIME_VERSION.to_string(),
         abi_version: G::ABI_VERSION,
         ruleset_hash,
-        map_hash: scenario_hash,
+        scenario_hash,
         final_state_hash: hash_hex(final_hash),
         replay_sha256,
         game: game_summary,

@@ -47,7 +47,7 @@ pub fn rules() -> String {
 pub struct Replay {
     pub frames: Vec<String>,
     pub header: String,
-    /// `ibc_replay::records_json` without memory writes.
+    /// `ibc_replay::records_json` without the private inputs (memory writes).
     pub records: String,
     /// `view::rules` (the rules JSON plus the full tables) of the rules the replay was simulated with.
     pub rules: String,
@@ -57,9 +57,10 @@ pub struct Replay {
 pub fn load(bytes: &[u8]) -> Result<Replay, String> {
     let replay = ibc_replay::Replay::decode(bytes)?;
     let mut frames = Vec::with_capacity(replay.ticks.len() + 1);
-    let m = replay.simulate(|m| frames.push(view::frame(&m.world, m.frame_json())))?;
+    let m = replay
+        .simulate(|m: &ibc_engine::Match| frames.push(view::frame(&m.world, m.frame_json())))?;
     let header = serde_json::to_string(&replay.header).map_err(|e| e.to_string())?;
-    let records = ibc_replay::records_json(&replay, false);
+    let records = ibc_replay::records_json::<ibc_engine::Match>(&replay, false)?;
     Ok(Replay {
         frames,
         header,

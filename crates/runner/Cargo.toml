@@ -7,8 +7,6 @@ description = "Wasmtime host for Imperial Battlecode: runs two wasm bots against
 
 [dependencies]
 ibc-game = { workspace = true }
-# Only for the hand-off to ibc-replay, which is still typed on the shooter (src/record.rs).
-ibc-engine = { workspace = true }
 ibc-replay = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }
@@ -26,4 +24,5 @@ wasm-encoder = "0.263"
 [dev-dependencies]
 # The tests play the shooter.
 ibc-abi = { workspace = true, features = ["host"] }
+ibc-engine = { workspace = true }
 wat = "1"

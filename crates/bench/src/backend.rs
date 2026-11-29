@@ -13,7 +13,9 @@
 
 use crate::metrics::Collector;
 use crate::model::{Bot, FuelRec, Game, GameResult, MapEntry};
-use ibc_replay::{hash_hex, BotInfo, Header, MatchResult, Replay, ReplayWriter};
+use ibc_replay::{
+    hash_hex, BotInfo, Game as _, Header, HeaderRules, MatchResult, Replay, ReplayWriter,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
@@ -224,7 +226,7 @@ pub fn record_native(
         }
     }
     let rules = Ruleset::builtin();
-    let header_rules = ibc_replay::HeaderRules::of(&rules);
+    let header_rules = HeaderRules::of(&rules);
     let map = Map::parse(map_text)?;
     let info = |name: &str| BotInfo {
         name: name.to_string(),
@@ -235,13 +237,13 @@ pub fn record_native(
         memory_multiplier: 1.0,
     };
     let ruleset_hash = hash_hex(rules.hash());
-    let map_hash = hash_hex(map.hash());
+    let scenario_hash = hash_hex(map.hash());
     let mut m = Match::new(rules, map, seed);
     let mut writer = ReplayWriter::new(Header {
         engine_version: ibc_engine::ENGINE_VERSION.to_string(),
         ruleset_hash,
-        map_hash,
-        map_text: map_text.to_string(),
+        scenario_hash,
+        scenario: map_text.to_string(),
         seed,
         wasmtime_version: String::new(),
         abi_version: ibc_abi::ABI_VERSION,
@@ -268,7 +270,7 @@ pub fn record_native(
                 .turn();
             });
         }
-        writer.inputs(m.take_inputs());
+        writer.inputs(m.take_recorded());
         writer.draws(m.take_debug());
         m.step();
         writer.end_tick(m.state_hashes());
@@ -438,7 +440,9 @@ fn add_details(results: &mut BTreeMap<usize, GameResult>, jobs: usize, warnings:
                     .and_then(|bytes| Replay::decode(&bytes))
                     .and_then(|replay| {
                         let mut c = Collector::new();
-                        replay.simulate(|m| c.observe(m)).map(|_| c.finish())
+                        replay
+                            .simulate(|m: &ibc_engine::Match| c.observe(m))
+                            .map(|_| c.finish())
                     });
                 match observed {
                     Ok(d) => r.detail = Some(d),

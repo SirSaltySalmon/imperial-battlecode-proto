@@ -76,7 +76,7 @@ pub fn dump(replay: &Replay) -> Result<Dump, String> {
     let mut ticks = String::new();
     let mut collector = Collector::new();
     let mut bad_frame = None;
-    let m = replay.simulate(|m| {
+    let m = replay.simulate(|m: &Match| {
         collector.observe(m);
         match serde_json::from_str::<Value>(&m.frame_json()) {
             Ok(frame) => {
@@ -310,7 +310,7 @@ fn consequences(m: &Match, unit: usize) -> Vec<String> {
 /// Timeline of `unit` in `round`. By default only ticks where something changed are printed; `all_ticks`
 /// prints every tick the unit lived through.
 pub fn why(replay: &Replay, round: i32, unit: u32, all_ticks: bool) -> Result<String, String> {
-    let mut m = replay.new_match()?;
+    let mut m = replay.new_game::<Match>()?;
     let u = unit as usize;
     if u >= m.world.units.len() {
         return Err(format!(
@@ -354,16 +354,30 @@ pub fn why(replay: &Replay, round: i32, unit: u32, all_ticks: bool) -> Result<St
         });
         let (mut orders, mut moves, mut rejected) = (Vec::new(), Vec::new(), false);
         for e in &tick.events {
-            match e {
-                Event::Input(Input::Act {
+            let input = match e {
+                Event::Input {
+                    unit: who, data, ..
+                } => Input::decode(*who, data).map_err(|e| {
+                    format!("tick {i}: an input of unit {who} is not the shooter's: {e}")
+                })?,
+                Event::Fault(who) => {
+                    if *who == unit && in_round {
+                        orders.push("BOT CRASHED: this unit idles from here on".into());
+                    }
+                    m.fault(*who);
+                    continue;
+                }
+            };
+            match input {
+                Input::Act {
                     unit: who,
                     kind,
                     a,
                     b,
                     c,
-                }) if *who == unit && in_round => {
-                    let (text, is_move) = describe_act(&m, *kind, *a, *b, *c);
-                    let code = Host::act(&mut m, *who, *kind, *a, *b, *c);
+                } if who == unit && in_round => {
+                    let (text, is_move) = describe_act(&m, kind, a, b, c);
+                    let code = Host::act(&mut m, who, kind, a, b, c);
                     rejected |= code != OK;
                     let line = if code == OK {
                         text
@@ -376,13 +390,7 @@ pub fn why(replay: &Replay, round: i32, unit: u32, all_ticks: bool) -> Result<St
                         orders.push(line);
                     }
                 }
-                Event::Input(input) => m.apply_input(input),
-                Event::Fault(who) => {
-                    if *who == unit && in_round {
-                        orders.push("BOT CRASHED: this unit idles from here on".into());
-                    }
-                    m.fault(*who);
-                }
+                input => m.apply_input(&input),
             }
         }
         m.step();

@@ -1,11 +1,13 @@
-//! Replay container, match summary and verification.
+//! Replay container, match summary and verification, for any `ibc_game::Game`.
 //!
-//! A replay holds everything needed to re-simulate a match without the bots: the map text, the rules, the seed
-//! and every accepted input in order. `verify` re-runs it on `ibc-engine` and compares every state hash. Next
-//! to the simulation inputs it carries per-team records that never feed a hash (logs, per-turn fuel, debug
-//! drawings). A team's memory writes and records are private to that team: `Replay::redact` removes them and
-//! the result still verifies, because the per-tick hash is split into a world hash and one memory hash per
-//! team. The byte format is in `codec` and docs/REPLAY.md.
+//! A replay holds everything needed to re-simulate a match without the bots: the scenario text, the rules,
+//! the seed and every input the game accepted, in order. The container never reads an input: each is the
+//! game's own bytes under the unit that made it, marked private if only that unit's team may see it.
+//! `verify::<G>` re-runs a replay on game `G` and compares every state hash. Next to the inputs it carries
+//! per-team records that never feed a hash (logs, per-turn fuel, debug drawings). A team's private inputs and
+//! records are private to that team: `Replay::redact` removes them and the result still verifies, because
+//! the per-tick hash is split into a world hash and one memory hash per team. The byte format is in `codec`
+//! and docs/REPLAY.md.
 //!
 //! Nothing here touches the filesystem, so the crate also builds for `wasm32-unknown-unknown` (the viewer).
 
@@ -15,17 +17,16 @@ mod records;
 mod redact;
 mod summary;
 
-pub use ibc_engine::{DebugDraw, StateHashes};
+pub use ibc_game::{DebugDraw, Game, RecordedInput, Rules, StateHashes};
 pub use language::{detect_languages, LANGUAGE_SECTION};
 pub use records::records_json;
 pub use redact::Keep;
 pub use summary::{Fault, Summary, TeamFuel, TeamSummary};
 
-use ibc_engine::{Input, Map, Match, RulesSource, Ruleset};
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 4] = b"IBCR";
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Lower-case hex SHA-256 of `bytes`.
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -52,19 +53,13 @@ pub struct BotInfo {
     pub name: String,
     /// SHA-256 of the wasm module of this team, hex.
     pub sha256: String,
-    /// Fuel multiplier applied to the per-tick budget of the engine: the language's row of the ruleset, unless
-    /// the run overrode it.
+    /// Fuel multiplier applied to the game's per-tick budget: the language's row of the rules, unless the run
+    /// overrode it.
     pub fuel_multiplier: f64,
-    /// The bot's language, as the runner resolved it ("" in replays recorded before per-language rows).
-    #[serde(default)]
+    /// The bot's language, as the runner resolved it ("" for bots that are not modules, e.g. a native run).
     pub language: String,
-    /// Multiplier applied to the ruleset's `memory_bytes` for this team's units (1.0 before per-language rows).
-    #[serde(default = "one")]
+    /// Multiplier applied to the rules' `memory_bytes` for this team's units.
     pub memory_multiplier: f64,
-}
-
-fn one() -> f64 {
-    1.0
 }
 
 /// How the match ended. Stored in the header so a replay can be checked against it.
@@ -79,36 +74,30 @@ pub struct MatchResult {
     pub finished: bool,
 }
 
-/// The rules TOML texts (`rules/*.toml`) the match was played under.
+/// One text the rules were parsed from (`Rules::sources`; for the shooter, `rules/<name>.toml`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeaderRules {
-    pub core: String,
-    pub weapons: String,
-    pub abilities: String,
-    pub economy: String,
+pub struct RuleSource {
+    pub name: String,
+    pub text: String,
 }
 
+/// The rules the match was played under, as the named texts they were parsed from, in order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HeaderRules(pub Vec<RuleSource>);
+
 impl HeaderRules {
-    /// The source of `rules`, if it still parses to `rules` (a ruleset edited after parsing does not).
-    pub fn of(rules: &Ruleset) -> Option<HeaderRules> {
-        let s = &rules.source;
-        let same = s.parse().is_ok_and(|r| r.hash() == rules.hash());
-        same.then(|| HeaderRules {
-            core: s.core.clone(),
-            weapons: s.weapons.clone(),
-            abilities: s.abilities.clone(),
-            economy: s.economy.clone(),
-        })
+    /// The sources of `rules`, if they still rebuild `rules` (rules changed after parsing do not).
+    pub fn of<R: Rules>(rules: &R) -> Option<HeaderRules> {
+        let sources = rules.sources().into_iter().map(|(name, text)| RuleSource { name, text }).collect();
+        let sources = HeaderRules(sources);
+        let same = sources.parse::<R>().is_ok_and(|r| r.hash() == rules.hash());
+        same.then_some(sources)
     }
 
-    pub fn parse(&self) -> Result<Ruleset, String> {
-        RulesSource {
-            core: self.core.clone(),
-            weapons: self.weapons.clone(),
-            abilities: self.abilities.clone(),
-            economy: self.economy.clone(),
-        }
-        .parse()
+    pub fn parse<R: Rules>(&self) -> Result<R, String> {
+        let named: Vec<(&str, &str)> = self.0.iter().map(|s| (s.name.as_str(), s.text.as_str())).collect();
+        R::from_sources(&named)
     }
 }
 
@@ -117,8 +106,10 @@ pub struct Header {
     pub engine_version: String,
     /// Hex, see `hash_hex`.
     pub ruleset_hash: String,
-    pub map_hash: String,
-    pub map_text: String,
+    /// Hex: `Game::scenario_hash` of `scenario`.
+    pub scenario_hash: String,
+    /// The text of the scenario the match was played in (`Game::new`; for the shooter, the map).
+    pub scenario: String,
     pub seed: u64,
     /// Wasmtime version that executed the bots ("" if none, e.g. a native simulation).
     pub wasmtime_version: String,
@@ -127,19 +118,18 @@ pub struct Header {
     pub bots: [BotInfo; 2],
     pub result: MatchResult,
     /// Units per team: unit ids `0..team_size` are team A, the next `team_size` team B. Lets a replay be
-    /// redacted without the engine that recorded it.
+    /// redacted without the game that recorded it.
     pub team_size: u32,
-    /// Teams whose memory writes, memory hashes and records were removed (`Replay::redact`).
-    #[serde(default)]
+    /// Teams whose private inputs, memory hashes and records were removed (`Replay::redact`).
     pub redacted: [bool; 2],
-    /// The rules of the match. `None` if the recorder ran a ruleset it had no source for; readers then use
-    /// their built-in rules, which must hash to `ruleset_hash`.
+    /// The rules of the match. `None` if the recorder ran rules it had no source for; readers then use their
+    /// built-in rules, which must hash to `ruleset_hash`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<HeaderRules>,
 }
 
 impl Header {
-    /// Team (0 or 1) of a unit id, by the engine's numbering.
+    /// Team (0 or 1) of a unit id, by the platform's numbering (`team_size`).
     pub fn unit_team(&self, unit: u32) -> usize {
         (unit >= self.team_size) as usize
     }
@@ -147,8 +137,10 @@ impl Header {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    Input(Input),
-    /// The bot of this unit crashed; the engine was told with `Match::fault`.
+    /// An input the game accepted from `unit`'s bot (`RecordedInput`). `data` is the game's encoding, which
+    /// this crate never reads; a `private` input is removed with its unit's team's private data.
+    Input { unit: u32, private: bool, data: Vec<u8> },
+    /// The bot of this unit crashed; the game was told with `Game::fault`.
     Fault(u32),
 }
 
@@ -166,14 +158,14 @@ pub enum Record {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct TickRecord {
     pub events: Vec<Event>,
-    /// `Match::state_hashes()` after the step. The memory hash of a redacted team is 0.
+    /// `Game::state_hashes()` after the step. The memory hash of a redacted team is 0.
     pub hashes: StateHashes,
     /// Records of team A and team B, in the order they happened. Empty for a redacted team.
     pub private: [Vec<Record>; 2],
 }
 
 impl TickRecord {
-    /// `Match::state_hash()` after the step. Meaningless on a redacted replay.
+    /// `Game::state_hash()` after the step. Meaningless on a redacted replay.
     pub fn state_hash(&self) -> u64 {
         self.hashes.combined()
     }
@@ -198,12 +190,10 @@ impl ReplayWriter {
         ReplayWriter { header, ticks: Vec::new(), current: TickRecord::default() }
     }
 
-    pub fn input(&mut self, input: Input) {
-        self.current.events.push(Event::Input(input));
-    }
-
-    pub fn inputs(&mut self, inputs: Vec<Input>) {
-        self.current.events.extend(inputs.into_iter().map(Event::Input));
+    /// What the game accepted since the last call (`Game::take_recorded`), in order.
+    pub fn inputs(&mut self, inputs: Vec<RecordedInput>) {
+        let events = inputs.into_iter().map(|i| Event::Input { unit: i.unit, private: i.private, data: i.data });
+        self.current.events.extend(events);
     }
 
     pub fn fault(&mut self, unit: u32) {
@@ -215,7 +205,7 @@ impl ReplayWriter {
         self.current.private[team & 1].push(record);
     }
 
-    /// Debug drawings of the current tick (`Match::take_debug`), filed under each unit's team.
+    /// Debug drawings of the current tick (`Game::take_debug`), filed under each unit's team.
     pub fn draws(&mut self, draws: Vec<DebugDraw>) {
         for d in draws {
             let team = self.header.unit_team(d.0);
@@ -241,13 +231,16 @@ impl ReplayWriter {
 }
 
 impl Replay {
-    /// The ruleset to re-simulate with: the header's own rules if present, else this build's built-in rules.
-    /// Either must hash to the header's `ruleset_hash`.
-    pub fn rules(&self) -> Result<Ruleset, String> {
+    /// The rules to re-simulate with: the header's own rules if present, else the built-in rules of this
+    /// build of the game. Either must hash to the header's `ruleset_hash`.
+    pub fn rules<R: Rules>(&self) -> Result<R, String> {
         let want = &self.header.ruleset_hash;
         let (rules, whose) = match &self.header.rules {
-            Some(r) => (r.parse().map_err(|e| format!("replay header rules do not parse: {e}"))?, "header rules"),
-            None => (Ruleset::builtin(), "this build"),
+            Some(r) => {
+                let rules = r.parse::<R>().map_err(|e| format!("replay header rules do not parse: {e}"))?;
+                (rules, "header rules")
+            }
+            None => (R::builtin(), "this build"),
         };
         let got = hash_hex(rules.hash());
         if &got != want {
@@ -256,43 +249,46 @@ impl Replay {
         Ok(rules)
     }
 
-    /// A fresh match in the initial state of the replay. Fails if the engine, rules or map parser of this
-    /// build do not reproduce the recorded identity.
-    pub fn new_match(&self) -> Result<Match, String> {
+    /// A fresh game in the initial state of the replay. Fails if the engine version, rules or scenario of
+    /// this build of `G` do not reproduce the recorded identity.
+    pub fn new_game<G: Game>(&self) -> Result<G, String> {
         let h = &self.header;
-        if h.engine_version != ibc_engine::ENGINE_VERSION {
+        if h.engine_version != G::ENGINE_VERSION {
             return Err(format!(
                 "replay was recorded with engine {} but this build is {}",
                 h.engine_version,
-                ibc_engine::ENGINE_VERSION
+                G::ENGINE_VERSION
             ));
         }
-        let rules = self.rules()?;
-        let map = Map::parse(&h.map_text).map_err(|e| format!("replay map does not parse: {e}"))?;
-        if hash_hex(map.hash()) != h.map_hash {
-            return Err(format!("map hash mismatch: header {}, parsed {}", h.map_hash, hash_hex(map.hash())));
+        let rules = self.rules::<G::Rules>()?;
+        let hash = G::scenario_hash(&h.scenario).map_err(|e| format!("replay scenario does not parse: {e}"))?;
+        let hash = hash_hex(hash);
+        if hash != h.scenario_hash {
+            return Err(format!("scenario hash mismatch: header {}, parsed {hash}", h.scenario_hash));
         }
-        Ok(Match::new(rules, map, h.seed))
+        G::new(rules, &h.scenario, h.seed)
     }
 
-    /// Re-simulate, calling `on_frame` with the match before the first tick and after every step.
-    /// Stops with an error at the first hash that differs: the world hash on every tick, and the memory hash
-    /// of each team that is not redacted.
-    pub fn simulate(&self, mut on_frame: impl FnMut(&Match)) -> Result<Match, String> {
-        let mut m = self.new_match()?;
-        on_frame(&m);
+    /// Re-simulate on `G`, calling `on_frame` with the game before the first tick and after every step.
+    /// Stops with an error at the first input `G` does not re-apply (`Game::apply_recorded`) and at the first
+    /// hash that differs: the world hash on every tick, and the memory hash of each team that is not redacted.
+    pub fn simulate<G: Game>(&self, mut on_frame: impl FnMut(&G)) -> Result<G, String> {
+        let mut g = self.new_game::<G>()?;
+        on_frame(&g);
         for (i, t) in self.ticks.iter().enumerate() {
             for e in &t.events {
                 match e {
-                    Event::Input(input) => m.apply_input(input),
-                    Event::Fault(unit) => m.fault(*unit),
+                    Event::Input { unit, private, data } => g
+                        .apply_recorded(*unit, *private, data)
+                        .map_err(|e| format!("input of unit {unit} in tick {i} does not re-apply: {e}"))?,
+                    Event::Fault(unit) => g.fault(*unit),
                 }
             }
-            m.step();
-            self.check_tick(i, t, &m.state_hashes())?;
-            on_frame(&m);
+            g.step();
+            self.check_tick(i, t, &g.state_hashes())?;
+            on_frame(&g);
         }
-        Ok(m)
+        Ok(g)
     }
 
     /// Compare re-simulated hashes after tick `i` with the record: the world hash, and the memory hash of each
@@ -319,9 +315,9 @@ impl Replay {
     }
 }
 
-/// Re-simulate the replay and compare every per-tick hash and the final result.
-pub fn verify(replay: &Replay) -> Result<(), String> {
-    let m = replay.simulate(|_| {})?;
+/// Re-simulate the replay on `G` and compare every per-tick hash and the final result.
+pub fn verify<G: Game>(replay: &Replay) -> Result<(), String> {
+    let m = replay.simulate::<G>(|_| {})?;
     let r = &replay.header.result;
     if r.ticks as usize != replay.ticks.len() {
         return Err(format!("header says {} ticks but the body has {}", r.ticks, replay.ticks.len()));

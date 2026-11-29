@@ -215,11 +215,18 @@ export interface BotInfo {
   fuel_multiplier: number;
 }
 
+/** One named text the rules were parsed from (for this game, `rules/<name>.toml`). */
+export interface RuleSource {
+  name: string;
+  text: string;
+}
+
 export interface Header {
   engine_version: string;
   ruleset_hash: string;
-  map_hash: string;
-  map_text: string;
+  scenario_hash: string;
+  /** The text of the scenario the match was played in: for this game, the map (`.ibcmap`). */
+  scenario: string;
   /** u64; kept as the decimal text of the JSON so no precision is lost. */
   seed: string;
   wasmtime_version: string;
@@ -230,8 +237,8 @@ export interface Header {
   team_size: number;
   /** Teams whose memory writes, logs, fuel and debug drawings were removed from this file. */
   redacted: [boolean, boolean];
-  /** The rules TOML texts; the engine turns them into `Engine.rules()`. Absent in some replays. */
-  rules?: { core: string; weapons: string; abilities: string; economy: string };
+  /** The rules texts by name, in order; the engine turns them into `Engine.rules()`. Absent in some replays. */
+  rules?: RuleSource[];
 }
 
 export type Vec2 = [number, number];

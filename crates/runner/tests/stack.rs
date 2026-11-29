@@ -183,7 +183,7 @@ fn the_depth_is_the_limit_over_the_frame_cost() {
             );
         }
         // The fault is a replay input like any other.
-        ibc_replay::verify(&out.replay).unwrap();
+        ibc_replay::verify::<Match>(&out.replay).unwrap();
     }
 }
 

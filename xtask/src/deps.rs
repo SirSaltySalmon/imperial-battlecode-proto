@@ -47,9 +47,9 @@ const SIDES: &[(&str, Side)] = &[
 /// crate; never add one.
 const KNOWN: &[(&str, &str, Kind)] = &[
     ("ibc-coordinator", "ibc-engine", Kind::Normal),
-    ("ibc-replay", "ibc-engine", Kind::Normal),
+    ("ibc-replay", "ibc-engine", Kind::Dev),
     ("ibc-runner", "ibc-abi", Kind::Dev),
-    ("ibc-runner", "ibc-engine", Kind::Normal),
+    ("ibc-runner", "ibc-engine", Kind::Dev),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

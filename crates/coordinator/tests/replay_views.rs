@@ -8,7 +8,8 @@ use ibc_coordinator::util::sha256_hex;
 use ibc_engine::abi::{Host, A_MOVE, DEBUG_LINE, MEM_TEAM};
 use ibc_engine::{Map, Match, Ruleset};
 use ibc_replay::{
-    hash_hex, BotInfo, Header, HeaderRules, Keep, MatchResult, Record, Replay, ReplayWriter,
+    hash_hex, BotInfo, Game as _, Header, HeaderRules, Keep, MatchResult, Record, Replay,
+    ReplayWriter,
 };
 use serde_json::{json, Value};
 
@@ -28,8 +29,8 @@ fn real_replay(seed: u64) -> Replay {
     let header = Header {
         engine_version: ibc_engine::ENGINE_VERSION.into(),
         ruleset_hash: hash_hex(rules.hash()),
-        map_hash: hash_hex(map.hash()),
-        map_text: MAP.into(),
+        scenario_hash: hash_hex(map.hash()),
+        scenario: MAP.into(),
         seed,
         wasmtime_version: String::new(),
         abi_version: ibc_engine::abi::ABI_VERSION,
@@ -71,7 +72,7 @@ fn real_replay(seed: u64) -> Replay {
                 },
             );
         }
-        w.inputs(m.take_inputs());
+        w.inputs(m.take_recorded());
         w.draws(m.take_debug());
         m.step();
         w.end_tick(m.state_hashes());
@@ -195,7 +196,7 @@ async fn replay_views_hide_the_other_teams_private_data() {
             get(&h, &match_id, "?view=public", None).await.1,
             public.encode()
         );
-        ibc_replay::verify(&public).unwrap();
+        ibc_replay::verify::<Match>(&public).unwrap();
 
         for (team, side) in [(alpha, alpha_side), (beta, 1 - alpha_side)] {
             let (status, mine) = get(&h, &match_id, "?view=team", Some(&team.1)).await;
@@ -206,7 +207,7 @@ async fn replay_views_hide_the_other_teams_private_data() {
             assert_eq!(mine.header.bots[side].name, names[side]);
             assert!(mine.ticks.iter().all(|t| t.private[1 - side].is_empty()));
             assert!(mine.ticks.iter().any(|t| !t.private[side].is_empty()));
-            ibc_replay::verify(&mine).unwrap();
+            ibc_replay::verify::<Match>(&mine).unwrap();
         }
 
         let status = |r: (StatusCode, Vec<u8>)| r.0;

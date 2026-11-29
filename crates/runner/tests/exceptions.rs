@@ -183,7 +183,7 @@ fn a_bot_that_throws_and_catches_keeps_playing() {
         out.replay.ticks.iter().any(|t| !t.events.is_empty()),
         "the thrower moved"
     );
-    ibc_replay::verify(&out.replay).unwrap();
+    ibc_replay::verify::<Match>(&out.replay).unwrap();
     let again = run(bot("thrower", THROWER), bot("idle", IDLE));
     assert_eq!(out.replay.encode(), again.replay.encode());
     assert_eq!(out.units, again.units);
@@ -311,7 +311,7 @@ fn an_uncaught_exception_faults_only_its_unit() {
     for (id, u) in out.units.iter().enumerate().filter(|(_, u)| u.team == 1) {
         assert!(!u.faulted && u.turns == TICKS as u64, "unit {id}");
     }
-    ibc_replay::verify(&out.replay).unwrap();
+    ibc_replay::verify::<Match>(&out.replay).unwrap();
 }
 
 #[test]

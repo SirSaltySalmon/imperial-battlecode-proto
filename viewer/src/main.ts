@@ -123,7 +123,7 @@ async function openBytes(bytes: Uint8Array, name: string): Promise<void> {
     const { header, frames } = engine.load(bytes);
     const records = parseRecords(engine.records());
     const store = new FrameStore(frames, undefined, records.draws);
-    const map = parseMap(header.map_text);
+    const map = parseMap(header.scenario);
     const rules = rulesFor(engine.rules());
     const first = store.get(0);
     const teamSize = first.units.length / 2;

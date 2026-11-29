@@ -3,6 +3,18 @@ use ibc_replay::*;
 
 const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 
+/// The shooter's input behind a recorded event, if it is one.
+fn input(e: &Event) -> Option<Input> {
+    match e {
+        Event::Input { unit, data, .. } => Some(Input::decode(*unit, data).unwrap()),
+        Event::Fault(_) => None,
+    }
+}
+
+fn verify(r: &Replay) -> Result<(), String> {
+    ibc_replay::verify::<Match>(r)
+}
+
 fn header() -> Header {
     let bot = |n: &str| BotInfo {
         name: n.into(),
@@ -14,8 +26,8 @@ fn header() -> Header {
     Header {
         engine_version: ibc_engine::ENGINE_VERSION.into(),
         ruleset_hash: hash_hex(Ruleset::builtin().hash()),
-        map_hash: hash_hex(Map::parse(MAP).unwrap().hash()),
-        map_text: MAP.into(),
+        scenario_hash: hash_hex(Map::parse(MAP).unwrap().hash()),
+        scenario: MAP.into(),
         seed: 7,
         wasmtime_version: String::new(),
         abi_version: ibc_engine::abi::ABI_VERSION,
@@ -54,11 +66,11 @@ fn record(ticks: u32) -> Replay {
             w.record(team, Record::Fuel { unit, used: 1000 + t as u64, out_of_fuel: t % 7 == 0 });
         }
         if t == 3 {
-            w.inputs(m.take_inputs());
+            w.inputs(m.take_recorded());
             w.fault(1);
             m.fault(1);
         }
-        w.inputs(m.take_inputs());
+        w.inputs(m.take_recorded());
         w.draws(m.take_debug());
         m.step();
         w.end_tick(m.state_hashes());
@@ -74,9 +86,10 @@ fn sha256_known_vector() {
 #[test]
 fn encode_decode_roundtrip() {
     let mut r = record(40);
-    // every event kind and extreme values survive
-    r.ticks[0].events.push(Event::Input(Input::Act { unit: u32::MAX, kind: 9, a: i32::MIN, b: i32::MAX, c: -1 }));
-    r.ticks[0].events.push(Event::Input(Input::MemWrite { unit: 3, scope: 1, off: 70000, data: vec![0, 255, 7] }));
+    // every event kind and extreme values survive; the container does not read an input's bytes
+    r.ticks[0].events.push(Event::Input { unit: u32::MAX, private: false, data: vec![0xff; 300] });
+    r.ticks[0].events.push(Event::Input { unit: 3, private: true, data: Vec::new() });
+    r.ticks[0].events.push(Event::Fault(0));
     let bytes = r.encode();
     assert_eq!(&bytes[..4], b"IBCR");
     let back = Replay::decode(&bytes).unwrap();
@@ -120,6 +133,29 @@ fn decode_rejects_garbage() {
     let mut bytes = record(5).encode();
     bytes.truncate(bytes.len() - 3);
     assert!(Replay::decode(&bytes).is_err());
+    // Format 2 is not read.
+    let mut old = record(5).encode();
+    old[4] = 2;
+    assert!(Replay::decode(&old).unwrap_err().contains("format version 2"));
+}
+
+#[test]
+fn an_input_the_game_would_not_have_recorded_fails_verification() {
+    let r = record(20);
+    let at = r.ticks.iter().position(|t| !t.events.is_empty()).unwrap();
+    let fails = |e: RecordedInput, why: &str| {
+        let mut bad = r.clone();
+        bad.ticks[at].events.insert(0, Event::Input { unit: e.unit, private: e.private, data: e.data });
+        let err = verify(&bad).unwrap_err();
+        assert!(err.contains(&format!("unit 0 in tick {at}")) && err.contains(why), "{err}");
+    };
+    fails(RecordedInput { unit: 0, private: false, data: vec![7] }, "tag 7");
+    // Only accepted inputs are recorded, so one the game refuses means the replay diverged.
+    fails(Input::Act { unit: 0, kind: 999, a: 0, b: 0, c: 0 }.into_recorded(), "refused");
+    // Privacy is the game's to say: a memory write marked public would survive redaction.
+    let mut write = Input::MemWrite { unit: 0, scope: ibc_engine::abi::MEM_TEAM, off: 0, data: vec![1] }.into_recorded();
+    write.private = false;
+    fails(write, "a memory write recorded as public");
 }
 
 #[test]
@@ -147,21 +183,27 @@ fn header_rules_round_trip() {
     let r = record(3);
     let back = Replay::decode(&r.encode()).unwrap();
     let rules = back.header.rules.as_ref().expect("header carries the rules");
-    assert_eq!(rules.parse().unwrap().hash(), Ruleset::builtin().hash());
-    assert_eq!(back.rules().unwrap().hash(), Ruleset::builtin().hash());
+    let names: Vec<&str> = rules.0.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["core", "weapons", "abilities", "economy"]);
+    assert_eq!(rules.parse::<Ruleset>().unwrap().hash(), Ruleset::builtin().hash());
+    assert_eq!(back.rules::<Ruleset>().unwrap().hash(), Ruleset::builtin().hash());
 
     // Header rules are what re-simulation uses: a changed rule that the header hash agrees with is accepted
     // even though this build's built-in rules differ...
     let mut changed = back.clone();
     let h = changed.header.rules.as_mut().unwrap();
-    h.core = h.core.replace("sense_radius = 1536", "sense_radius = 1600");
-    let other = h.parse().unwrap();
+    let core = &mut h.0[0].text;
+    *core = core.replace("sense_radius = 1536", "sense_radius = 1600");
+    let other = h.parse::<Ruleset>().unwrap();
     assert_ne!(other.hash(), Ruleset::builtin().hash());
     changed.header.ruleset_hash = hash_hex(other.hash());
-    assert_eq!(changed.rules().unwrap().hash(), other.hash());
+    assert_eq!(changed.rules::<Ruleset>().unwrap().hash(), other.hash());
     // ...but rules that do not hash to the header's ruleset hash are not.
     changed.header.ruleset_hash = hash_hex(Ruleset::builtin().hash());
-    assert!(changed.rules().unwrap_err().contains("ruleset mismatch"));
+    assert!(changed.rules::<Ruleset>().unwrap_err().contains("ruleset mismatch"));
+    // Nor are sources the game cannot read.
+    changed.header.rules.as_mut().unwrap().0.pop();
+    assert!(changed.rules::<Ruleset>().unwrap_err().contains("do not parse"));
 
     // Without header rules the reader falls back to its built-in ruleset.
     let mut old = back;
@@ -204,9 +246,15 @@ fn redacted_replays_verify() {
         r.ticks
             .iter()
             .flat_map(|t| &t.events)
-            .filter(|e| matches!(e, Event::Input(Input::MemWrite { unit, .. }) if r.header.unit_team(*unit) == team))
+            .filter(|e| matches!(input(e), Some(Input::MemWrite { unit, .. }) if r.header.unit_team(unit) == team))
             .count()
     };
+    // The shooter's memory writes are its private inputs, its actions public.
+    for e in full.ticks.iter().flat_map(|t| &t.events) {
+        if let Event::Input { private, .. } = e {
+            assert_eq!(*private, matches!(input(e), Some(Input::MemWrite { .. })));
+        }
+    }
     assert!(mem_writes(&full, 0) > 0 && mem_writes(&full, 1) > 0);
     for keep in [Keep::Team(0), Keep::Team(1), Keep::None, Keep::Both] {
         let view = full.view(keep);
@@ -238,19 +286,20 @@ fn tampering_with_a_kept_memory_write_fails() {
         .iter_mut()
         .flat_map(|t| &mut t.events)
         .filter_map(|e| match e {
-            Event::Input(Input::MemWrite { data, .. }) => Some(data),
+            Event::Input { private: true, data, .. } => Some(data),
             _ => None,
         })
         // The last one: team memory is zeroed at round start, so a write before it may leave no trace.
         .last()
         .expect("team B memory write");
-    write[0] ^= 0x55;
+    // The written bytes are the end of the input.
+    *write.last_mut().unwrap() ^= 0x55;
     assert!(verify(&r).unwrap_err().contains("team B memory hash"));
 
     // Dropping it is caught as well, and so is a forged memory hash of the kept team.
     let mut r = view.clone();
     for t in &mut r.ticks {
-        t.events.retain(|e| !matches!(e, Event::Input(Input::MemWrite { .. })));
+        t.events.retain(|e| !matches!(e, Event::Input { private: true, .. }));
     }
     assert!(verify(&r).is_err());
     let mut r = view;
@@ -262,14 +311,26 @@ fn tampering_with_a_kept_memory_write_fails() {
 fn records_json_lists_only_kept_teams() {
     // The first accepted team-memory write is on tick 10: ticks 0 and 5 are the draft and the buy phase.
     let full = record(11);
-    let all: serde_json::Value = serde_json::from_str(&records_json(&full, true)).unwrap();
+    let json = |r: &Replay, private_inputs| -> serde_json::Value {
+        serde_json::from_str(&records_json::<Match>(r, private_inputs).unwrap()).unwrap()
+    };
+    let all = json(&full, true);
     assert!(!all["logs"].as_array().unwrap().is_empty());
-    assert!(!all["mem"].as_array().unwrap().is_empty());
-    let none: serde_json::Value = serde_json::from_str(&records_json(&full.view(Keep::None), true)).unwrap();
+    // A memory write as `ibc replay records` has always listed it: tick, unit, scope, offset, hex bytes.
+    let row = all["mem"][0].as_array().unwrap();
+    assert_eq!((row.len(), &row[0], &row[2]), (5, &serde_json::json!(10), &serde_json::json!(ibc_engine::abi::MEM_TEAM)));
+    assert!(row[1].is_u64() && row[3].is_u64() && row[4].as_str().unwrap().starts_with("0a"), "{row:?}");
+    let none = json(&full.view(Keep::None), true);
     for key in ["logs", "fuel", "draws", "mem"] {
         assert!(none[key].as_array().unwrap().is_empty(), "{key}");
     }
     assert_eq!(none["redacted"], serde_json::json!([true, true]));
+    assert!(json(&full, false).get("mem").is_none());
+
+    // A private input the game cannot read is an error, not a silent gap.
+    let mut bad = full.clone();
+    bad.ticks[2].events.push(Event::Input { unit: 1, private: true, data: vec![9] });
+    assert!(records_json::<Match>(&bad, true).unwrap_err().contains("unit 1 in tick 2"));
 }
 
 #[test]
@@ -323,8 +384,8 @@ fn a_recorded_match_keeps_only_accepted_inputs_and_simulating_keeps_none() {
         let mut writes: Vec<(usize, u32)> = t
             .events
             .iter()
-            .filter_map(|e| match e {
-                Event::Input(Input::MemWrite { unit, scope, .. }) => Some((r.header.unit_team(*unit), *scope)),
+            .filter_map(|e| match input(e) {
+                Some(Input::MemWrite { unit, scope, .. }) => Some((r.header.unit_team(unit), scope)),
                 _ => None,
             })
             .collect();
@@ -333,6 +394,6 @@ fn a_recorded_match_keeps_only_accepted_inputs_and_simulating_keeps_none() {
         assert_eq!(writes.len(), n, "tick {i}: more than one write per team and scope");
         assert_eq!(n > 0, i % 5 == 0 && i >= 10, "tick {i}");
     }
-    let mut m = r.simulate(|_| {}).unwrap();
+    let mut m = r.simulate::<Match>(|_| {}).unwrap();
     assert!(m.take_inputs().is_empty(), "re-simulation keeps no copy of the inputs");
 }

@@ -91,12 +91,13 @@ pub struct Summary {
     pub wasmtime_version: String,
     pub abi_version: u32,
     pub ruleset_hash: String,
-    pub map_hash: String,
+    /// `Header::scenario_hash` of the replay.
+    pub scenario_hash: String,
     /// State hash after the last tick.
     pub final_state_hash: String,
     /// SHA-256 of the encoded `.ibcr` bytes.
     pub replay_sha256: String,
-    /// `Match::summary_json()` of the engine (game statistics).
+    /// `Game::summary_json()` (the game's statistics).
     pub game: serde_json::Value,
 }
 
