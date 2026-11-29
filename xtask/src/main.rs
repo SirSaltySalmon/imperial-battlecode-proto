@@ -16,7 +16,7 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: cargo xtask <task>
   check [deps] [fmt] [clippy] [test]                              what CI runs on every PR
         [--exclude <pkg>]... [--strict]
-  deps                                                            platform crates depend on no game crate (deps.rs)
+  deps                                                            platform crates depend on platform/ only (deps.rs)
   golden record|verify [--native] [--wasm] [--no-fresh]           golden determinism (fixtures/golden)
   engine-wasm [--require-node] [replay.ibcr ...]                  build the browser engine, compare it with native
   dist --target <triple> [--builder cargo|zigbuild|cross]         release archive + distribution.json in dist/

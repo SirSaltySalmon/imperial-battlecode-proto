@@ -8,7 +8,8 @@
 ;; loop catches it with `catch $miss`, adds the payload to its count, writes the count (4 bytes, little
 ;; endian) to stdout, pushes and ends its turn.
 ;;
-;; Played by crates/runner/tests/exceptions.rs.
+;; Played by platform/runner/tests/exceptions.rs and accepted by the upload check in
+;; platform/coordinator/src/wasmcheck.rs: the two must agree on it.
 (module
   (import "testgame" "end_turn" (func $end_turn))
   (import "testgame" "push" (func $push (param i32) (result i32)))

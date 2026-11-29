@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use wasmparser::{ExternalKind, Parser, Payload, TypeRef, Validator, WasmFeatures};
 
 pub const WASI_MODULE: &str = "wasi_snapshot_preview1";
-/// `ibc_runner::WASI_IMPORTS` (`crates/runner/src/wasi.rs`).
+/// `ibc_runner::WASI_IMPORTS` (`platform/runner/src/wasi.rs`).
 pub const WASI_IMPORTS: &[&str] = &[
     "fd_write",
     "proc_exit",
@@ -211,10 +211,13 @@ pub use ibc_replay::{detect_languages, LANGUAGE_SECTION};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibc_game::Rules;
+    use ibc_testgame::{TestGame, TestRules};
 
-    /// The modules crates/cli/tests/shooter_exceptions.rs gives the runner: both sides must agree on them.
-    const THROWER: &str = include_str!("../../../fixtures/exceptions/thrower.wat");
-    const LEGACY: &str = include_str!("../../../fixtures/exceptions/legacy.wat");
+    /// The modules platform/runner/tests/exceptions.rs gives the runner, which imports from the test game:
+    /// both sides must agree on them.
+    const THROWER: &str = include_str!("../../runner/tests/fixtures/thrower.wat");
+    const LEGACY: &str = include_str!("../../runner/tests/fixtures/legacy.wat");
 
     const LIMITS: Limits = Limits {
         max_bytes: 1 << 20,
@@ -238,7 +241,7 @@ mod tests {
 
     #[test]
     fn exceptions_are_accepted_in_the_standard_encoding_only() {
-        let game = game("ibc");
+        let game = GameInfo::of::<TestGame>(&TestRules::builtin());
         assert_eq!(
             check_wasm(&wat::parse_str(THROWER).unwrap(), &LIMITS, &game),
             Ok(())

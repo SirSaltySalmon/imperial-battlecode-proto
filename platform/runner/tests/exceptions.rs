@@ -14,9 +14,9 @@ const TICKS: u32 = 40;
 const SLACK: u64 = 64;
 
 /// Throws and catches across calls every turn (see the file). The coordinator's upload check accepts the
-/// same module with the shooter's imports (fixtures/exceptions/thrower.wat, crates/coordinator/src/wasmcheck.rs).
+/// same module (platform/coordinator/src/wasmcheck.rs).
 const THROWER: &str = include_str!("fixtures/thrower.wat");
-/// The legacy `try`/`catch` encoding, refused here and, with the shooter's imports, by the coordinator.
+/// The legacy `try`/`catch` encoding, refused here and by the coordinator's upload check.
 const LEGACY: &str = include_str!("fixtures/legacy.wat");
 
 const IDLE: &str = r#"(module

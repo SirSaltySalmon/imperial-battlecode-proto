@@ -1,6 +1,7 @@
 ;; A throw and catch in the legacy encoding of wasm exception handling (`try` / `catch`), which clang
 ;; emits for `-fwasm-exceptions` unless given `-mllvm -wasm-use-legacy-eh=false`. Wasmtime cannot run it,
-;; so the runner and the upload check in crates/coordinator/src/wasmcheck.rs both refuse it.
+;; so the runner refuses it (game/cli/tests/shooter_exceptions.rs); the platform's tests refuse a copy with
+;; the test game's imports (platform/runner/tests/fixtures/legacy.wat) in the runner and the upload check.
 (module
   (import "ibc" "end_turn" (func $end_turn))
   (memory (export "memory") 1)
