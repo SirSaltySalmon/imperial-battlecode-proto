@@ -55,7 +55,7 @@ fn entry(dir: &Path, file: &Path) -> Option<Entry> {
     let header = replay.header;
     let relative: Vec<String> =
         file.strip_prefix(dir).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let map = header.map_text.lines().find_map(|l| l.strip_prefix("name:")).unwrap_or("").trim().to_string();
+    let map = header.scenario.lines().find_map(|l| l.strip_prefix("name:")).unwrap_or("").trim().to_string();
     let [a, b] = header.bots;
     Some(Entry {
         path: relative.join("/"),

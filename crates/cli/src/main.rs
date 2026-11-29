@@ -18,6 +18,7 @@ mod workspace;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
+use ibc_engine::Match;
 use ibc_replay::{hash_hex, Replay};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -167,7 +168,7 @@ fn replay(command: ReplayCommand) -> Result<()> {
     match command {
         ReplayCommand::Verify { file } => {
             let r = load_replay(&file)?;
-            ibc_replay::verify(&r).map_err(|e| anyhow!("{}: verification FAILED: {e}", file.display()))?;
+            ibc_replay::verify::<Match>(&r).map_err(|e| anyhow!("{}: verification FAILED: {e}", file.display()))?;
             let res = &r.header.result;
             println!("ok: {} ticks, score {}-{}, every state hash matches", res.ticks, res.score[0], res.score[1]);
             for t in (0..2).filter(|&t| r.header.redacted[t]) {
@@ -178,7 +179,7 @@ fn replay(command: ReplayCommand) -> Result<()> {
             let r = load_replay(&file)?;
             let mut out = std::io::BufWriter::new(std::io::stdout().lock());
             let mut io_error = None;
-            let sim = r.simulate(|m| {
+            let sim = r.simulate(|m: &Match| {
                 if io_error.is_none() {
                     io_error = writeln!(out, "{}", m.frame_json()).err();
                 }

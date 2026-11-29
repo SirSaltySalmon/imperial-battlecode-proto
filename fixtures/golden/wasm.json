@@ -25,7 +25,7 @@
       ],
       "ticks": 1337,
       "final_state_hash": "ef63abfee4e4b342",
-      "replay_sha256": "99f72885a2fd50e8b35f11b5085ac824565cf37cdc269bdbbe930682ae7f45cb"
+      "replay_sha256": "3d424f575ca819e3131261a4445251ffb62454df23351b714147cc25a92ab987"
     },
     {
       "name": "tunnels-holder-rusher-s2",
@@ -41,7 +41,7 @@
       ],
       "ticks": 652,
       "final_state_hash": "7dc4c26562e6acd0",
-      "replay_sha256": "297eefd4a5096485b23c17466bebc0af02020d2a6c75c7d7d16bffc926771a0b"
+      "replay_sha256": "b1a90af80bac75fc743cfd1991e97e7e0230ea600ec6e016424d3e7b99b3f2fa"
     },
     {
       "name": "crossfire-idle-rusher-s5",
@@ -57,7 +57,7 @@
       ],
       "ticks": 583,
       "final_state_hash": "3e6e4103797e0c0c",
-      "replay_sha256": "d92ff27747a89aca8ce540d9471cea7ce8e92b650d3ccc608501a35d248eab01"
+      "replay_sha256": "302b8d6ae7fe5a4f051604ad78eabb1ce5f25997ef34fc476ff611805b079e93"
     }
   ]
 }

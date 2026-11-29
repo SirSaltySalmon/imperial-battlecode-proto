@@ -1,13 +1,18 @@
 //! The shooter as an `ibc_game::Game`: what the platform's runner drives. The match loop is `Match`'s own
 //! methods; the host calls are `ibc_abi::Host` behind the import table bots link against (`docs/ABI.md`).
+//! Inputs are recorded in the encoding of `Input::into_recorded`, rules by the names of `SOURCES`.
 
 use crate::{DebugDraw, Input, Map, Match, Ruleset, StateHashes};
 use ibc_abi::{self as abi, Host as _};
 use ibc_game::limits::Limits;
-use ibc_game::{Guest, HostCall};
+use ibc_game::wire::{put_varint, put_zigzag, Reader};
+use ibc_game::{Guest, HostCall, RecordedInput};
 
 /// The game this crate implements, for the platform.
 pub type Entry = Match;
+
+/// The names of the rules sources (`rules/<name>.toml`), in the order `Rules::sources` gives them.
+const SOURCES: [&str; 4] = ["core", "weapons", "abilities", "economy"];
 
 impl ibc_game::Rules for Ruleset {
     fn builtin() -> Ruleset {
@@ -25,6 +30,116 @@ impl ibc_game::Rules for Ruleset {
             stack_limit: self.stack_limit as u32,
         }
     }
+
+    fn sources(&self) -> Vec<(String, String)> {
+        let s = &self.source;
+        let texts = [&s.core, &s.weapons, &s.abilities, &s.economy];
+        SOURCES
+            .iter()
+            .zip(texts)
+            .map(|(name, text)| (name.to_string(), text.clone()))
+            .collect()
+    }
+
+    /// Each of `SOURCES` exactly once, in any order, and nothing else.
+    fn from_sources(sources: &[(&str, &str)]) -> Result<Ruleset, String> {
+        let mut texts: [Option<&str>; 4] = [None; 4];
+        for &(name, text) in sources {
+            let i = SOURCES.iter().position(|n| *n == name).ok_or_else(|| {
+                format!(
+                    "unknown rules source {name:?} (the sources are {})",
+                    SOURCES.join(", ")
+                )
+            })?;
+            if texts[i].replace(text).is_some() {
+                return Err(format!("rules source {name:?} is given twice"));
+            }
+        }
+        let text =
+            |i: usize| texts[i].ok_or_else(|| format!("rules source {:?} is missing", SOURCES[i]));
+        Ruleset::from_toml(text(0)?, text(1)?, text(2)?, text(3)?)
+    }
+}
+
+/// How a replay records the shooter's inputs. An action is public; a memory write is private to its team,
+/// since memory never feeds the world (`docs/REPLAY.md`):
+///
+/// ```text
+/// Act       0x00, varint kind, zigzag a, b, c
+/// MemWrite  0x01, varint scope, varint off, then the bytes written (the rest of the input)
+/// ```
+impl Input {
+    /// Only the team of the unit may see it.
+    pub fn is_private(&self) -> bool {
+        matches!(self, Input::MemWrite { .. })
+    }
+
+    pub fn into_recorded(self) -> RecordedInput {
+        let mut data = Vec::new();
+        let private = self.is_private();
+        let unit = match self {
+            Input::Act {
+                unit,
+                kind,
+                a,
+                b,
+                c,
+            } => {
+                data.push(0);
+                put_varint(&mut data, kind as u64);
+                for v in [a, b, c] {
+                    put_zigzag(&mut data, v);
+                }
+                unit
+            }
+            Input::MemWrite {
+                unit,
+                scope,
+                off,
+                data: bytes,
+            } => {
+                data.push(1);
+                put_varint(&mut data, scope as u64);
+                put_varint(&mut data, off as u64);
+                data.extend_from_slice(&bytes);
+                unit
+            }
+        };
+        RecordedInput {
+            unit,
+            private,
+            data,
+        }
+    }
+
+    /// The input of `unit` that `into_recorded` encoded as `data`.
+    pub fn decode(unit: u32, data: &[u8]) -> Result<Input, String> {
+        let mut r = Reader::new(data);
+        let input = match r.byte()? {
+            0 => Input::Act {
+                unit,
+                kind: r.u32()?,
+                a: r.zigzag()?,
+                b: r.zigzag()?,
+                c: r.zigzag()?,
+            },
+            1 => Input::MemWrite {
+                unit,
+                scope: r.u32()?,
+                off: r.u32()?,
+                data: r.rest().to_vec(),
+            },
+            t => return Err(format!("unknown input tag {t}")),
+        };
+        if !r.is_done() {
+            return Err("trailing bytes after an action".into());
+        }
+        Ok(input)
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl ibc_game::Game for Match {
@@ -37,7 +152,6 @@ impl ibc_game::Game for Match {
     const FUEL_RANDOM: u64 = abi::FUEL_RANDOM;
 
     type Rules = Ruleset;
-    type Input = Input;
 
     fn scenario_hash(text: &str) -> Result<u64, String> {
         Ok(parse_map(text)?.hash())
@@ -84,11 +198,54 @@ impl ibc_game::Game for Match {
     fn state_hashes(&self) -> StateHashes {
         Match::state_hashes(self)
     }
-    fn take_inputs(&mut self) -> Vec<Input> {
+    fn take_recorded(&mut self) -> Vec<RecordedInput> {
         Match::take_inputs(self)
+            .into_iter()
+            .map(Input::into_recorded)
+            .collect()
     }
-    fn apply_input(&mut self, input: &Input) {
-        Match::apply_input(self, input)
+    /// `Match::apply_input`, checked: only accepted inputs are recorded, so a refusal means divergence.
+    fn apply_recorded(&mut self, unit: u32, private: bool, data: &[u8]) -> Result<(), String> {
+        let input = Input::decode(unit, data)?;
+        if private != input.is_private() {
+            let (what, marked) = match input {
+                Input::Act { .. } => ("an action", "private"),
+                Input::MemWrite { .. } => ("a memory write", "public"),
+            };
+            return Err(format!("{what} recorded as {marked}"));
+        }
+        let code = match input {
+            Input::Act {
+                unit,
+                kind,
+                a,
+                b,
+                c,
+            } => self.apply_act(unit, kind, a, b, c),
+            Input::MemWrite {
+                unit,
+                scope,
+                off,
+                data,
+            } => self.apply_mem_write(unit, scope, off, &data),
+        };
+        match code {
+            abi::OK => Ok(()),
+            e => Err(format!(
+                "refused with error {e} where it was recorded as accepted"
+            )),
+        }
+    }
+    /// An action is `[kind, a, b, c]`, a memory write `[scope, off, "hex bytes"]`.
+    fn recorded_json(data: &[u8]) -> Result<String, String> {
+        // The unit is not part of the description.
+        let fields = match Input::decode(0, data)? {
+            Input::Act { kind, a, b, c, .. } => serde_json::json!([kind, a, b, c]),
+            Input::MemWrite {
+                scope, off, data, ..
+            } => serde_json::json!([scope, off, hex(&data)]),
+        };
+        Ok(fields.to_string())
     }
     fn fault(&mut self, unit: u32) {
         Match::fault(self, unit)
@@ -256,6 +413,110 @@ mod tests {
             (rules.memory_bytes, rules.stack_limit as u32)
         );
         assert_eq!(info.limits.languages, rules.languages);
+    }
+
+    #[test]
+    fn inputs_record_and_decode_back() {
+        let act = Input::Act {
+            unit: 3,
+            kind: 9,
+            a: i32::MIN,
+            b: i32::MAX,
+            c: -1,
+        };
+        let write = Input::MemWrite {
+            unit: 7,
+            scope: 1,
+            off: 70000,
+            data: vec![0, 255, 7],
+        };
+        for (input, private) in [(act, false), (write, true)] {
+            let r = input.clone().into_recorded();
+            assert_eq!((r.unit, r.private), (input_unit(&input), private));
+            assert_eq!(Input::decode(r.unit, &r.data), Ok(input));
+        }
+        let empty = Input::MemWrite {
+            unit: 0,
+            scope: 2,
+            off: 0,
+            data: Vec::new(),
+        };
+        assert_eq!(
+            Input::decode(0, &empty.clone().into_recorded().data),
+            Ok(empty)
+        );
+        assert!(Input::decode(0, &[]).is_err());
+        assert!(Input::decode(0, &[2]).unwrap_err().contains("tag 2"));
+        assert!(
+            Input::decode(0, &[0, 1, 2, 3]).is_err(),
+            "an action cut short"
+        );
+        assert!(Input::decode(0, &[0, 1, 2, 3, 4, 5])
+            .unwrap_err()
+            .contains("trailing"));
+    }
+
+    fn input_unit(input: &Input) -> u32 {
+        match input {
+            Input::Act { unit, .. } | Input::MemWrite { unit, .. } => *unit,
+        }
+    }
+
+    #[test]
+    fn recorded_inputs_describe_themselves() {
+        use ibc_game::Game;
+        let act = Input::Act {
+            unit: 1,
+            kind: 2,
+            a: -3,
+            b: 4,
+            c: 5,
+        }
+        .into_recorded();
+        assert_eq!(Match::recorded_json(&act.data).unwrap(), "[2,-3,4,5]");
+        let write = Input::MemWrite {
+            unit: 1,
+            scope: 0,
+            off: 8,
+            data: vec![0xab, 1],
+        }
+        .into_recorded();
+        assert_eq!(
+            Match::recorded_json(&write.data).unwrap(),
+            r#"[0,8,"ab01"]"#
+        );
+        assert!(Match::recorded_json(&[9]).is_err());
+    }
+
+    #[test]
+    fn rules_rebuild_from_their_sources() {
+        use ibc_game::Rules;
+        let rules = Ruleset::builtin();
+        let sources = rules.sources();
+        assert_eq!(
+            sources.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            SOURCES
+        );
+        let mut named: Vec<(&str, &str)> = sources
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .collect();
+        named.reverse();
+        assert_eq!(
+            Ruleset::from_sources(&named).unwrap().hash(),
+            rules.hash(),
+            "any order"
+        );
+        assert!(Ruleset::from_sources(&named[1..])
+            .unwrap_err()
+            .contains("missing"));
+        named.push(named[0]);
+        assert!(Ruleset::from_sources(&named).unwrap_err().contains("twice"));
+        named.pop();
+        named.push(("maps", ""));
+        assert!(Ruleset::from_sources(&named)
+            .unwrap_err()
+            .contains("unknown"));
     }
 
     /// The runner passes each handler exactly `arity` arguments; a handler that reads more would panic.

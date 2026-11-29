@@ -4,6 +4,7 @@
 //! or a particular simulation.
 
 pub mod limits;
+pub mod wire;
 
 use limits::Limits;
 use std::ops::Range;
@@ -23,6 +24,25 @@ pub trait Rules: Sized {
     fn hash(&self) -> u64;
     /// What each bot may use.
     fn limits(&self) -> Limits;
+    /// The texts these rules were parsed from, as (name, text) in a fixed order: what a replay carries so it
+    /// can be re-simulated under the rules it was played under. Rules changed after parsing still return
+    /// their old texts; a recorder keeps them only if `from_sources` rebuilds rules of the same `hash()`.
+    fn sources(&self) -> Vec<(String, String)>;
+    /// Rules parsed from what `sources()` returned, or why these sources are not rules.
+    fn from_sources(sources: &[(&str, &str)]) -> Result<Self, String>;
+}
+
+/// An input as a replay records it (`Game::take_recorded`): the unit whose bot made it, whether only that
+/// unit's team may see it, and the game's own encoding of it. The platform stores, orders and redacts
+/// inputs by `unit` and `private` alone and never reads `data`; the game reads it back
+/// (`Game::apply_recorded`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordedInput {
+    pub unit: u32,
+    /// Only the unit's team may see this input. A replay redacted for the other team leaves it out, so a
+    /// private input may change the team's memory hash (`StateHashes::memory`) and nothing else.
+    pub private: bool,
+    pub data: Vec<u8>,
 }
 
 /// One game (a match), as the platform drives it. A game is a pure function of (engine version, rules,
@@ -30,10 +50,11 @@ pub trait Rules: Sized {
 ///
 /// Every tick the runner reads `turn_order()` once, before any bot runs. Each unit in it then takes its turn:
 /// its bot calls the game's `host_calls()` (and the platform's imports). A unit whose bot crashes is
-/// `fault`ed right there, after `take_inputs()` has taken what the game accepted so far, so a replay keeps
+/// `fault`ed right there, after `take_recorded()` has taken what the game accepted so far, so a replay keeps
 /// the inputs ahead of the fault exactly as they happened. After the last turn the runner takes the inputs
-/// (`take_inputs()`, again before `step()`) and the debug drawings, then calls `step()`. It stops once the
-/// match is `finished()`.
+/// (`take_recorded()`, again before `step()`) and the debug drawings, then calls `step()`. It stops once
+/// the match is `finished()`. Re-simulating a replay is the same loop with `apply_recorded()` in place of
+/// the bots, in recorded order: inputs and faults as they came, then `step()`.
 pub trait Game: Sized + Send + 'static {
     /// Version of the simulation. Part of a match's identity.
     const ENGINE_VERSION: &'static str;
@@ -49,8 +70,6 @@ pub trait Game: Sized + Send + 'static {
     const FUEL_RANDOM: u64;
 
     type Rules: Rules;
-    /// What a bot did that the simulation depends on. A replay is the list of these per tick.
-    type Input;
 
     /// Hash of a scenario, or why the text is not one. A scenario is hashed from its parsed content, not
     /// its bytes.
@@ -60,8 +79,10 @@ pub trait Game: Sized + Send + 'static {
     /// The wasm imports of the simulation, beside the platform's (`import_names`).
     fn host_calls() -> &'static [HostCall<Self>];
 
+    /// An even number: two teams of `unit_count() / 2` units each.
     fn unit_count(&self) -> u32;
-    /// The team of a unit: 0 or 1.
+    /// The team of a unit: 0 for the first half of the ids, 1 for the second (a replay files private data by
+    /// that numbering, `ibc_replay::Header::team_size`, and the runner refuses a game that numbers otherwise).
     fn unit_team(&self, unit: u32) -> i32;
     /// The units whose bots run this tick, in order.
     fn turn_order(&self) -> Vec<u32>;
@@ -74,10 +95,19 @@ pub trait Game: Sized + Send + 'static {
     fn score(&self) -> [i32; 2];
     fn state_hash(&self) -> u64;
     fn state_hashes(&self) -> StateHashes;
-    /// What to record since the last call. Call before `fault()` and before `step()`.
-    fn take_inputs(&mut self) -> Vec<Self::Input>;
-    /// Replay path: re-apply a recorded input. Nothing is recorded again.
-    fn apply_input(&mut self, input: &Self::Input);
+    /// What a bot did that the simulation depends on, since the last call, in the order a replay must
+    /// re-apply it: every input the game accepted, and nothing it refused. Call before `fault()` and before
+    /// `step()`.
+    fn take_recorded(&mut self) -> Vec<RecordedInput>;
+    /// Replay path: re-apply an input of `unit` that `take_recorded` returned. Nothing is recorded again.
+    /// An error if it is not an input this game would have recorded here: `data` does not decode, `private`
+    /// is not what the game records for such an input, or the game refuses it in this state (only accepted
+    /// inputs are recorded, so the replay and this build diverged).
+    fn apply_recorded(&mut self, unit: u32, private: bool, data: &[u8]) -> Result<(), String>;
+    /// A recorded input's `data` as a JSON array of its fields, for tools that list inputs (`ibc replay
+    /// records` lists the private ones after their tick and unit). An error if it is not an input of this
+    /// game.
+    fn recorded_json(data: &[u8]) -> Result<String, String>;
     /// The bot of this unit crashed: it idles for the rest of the match.
     fn fault(&mut self, unit: u32);
     /// Debug drawings made since the last call. Call before `step()` to record them.
@@ -212,8 +242,9 @@ impl Default for Fnv {
     }
 }
 
-/// The per-tick state hash, split so that a replay can leave out one team's memory and still verify: `world`
-/// covers everything except team-private memory, `memory[t]` covers team `t`'s team and draft memory.
+/// The per-tick state hash, split so that a replay can leave out one team's private inputs and still verify:
+/// `world` covers everything no private input can change, `memory[t]` what team `t`'s private inputs can
+/// (for the shooter, the team's team, draft and buy memory).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StateHashes {
     pub world: u64,

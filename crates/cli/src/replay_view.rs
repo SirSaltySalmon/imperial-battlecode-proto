@@ -1,6 +1,6 @@
 //! `ibc replay redact` and `ibc replay records`: the team-private part of a replay.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use ibc_replay::Keep;
 use std::path::Path;
 
@@ -35,6 +35,8 @@ pub fn redact(input: &Path, output: &Path, keep: Keep) -> Result<()> {
 /// Print the private records of the teams the replay still has, as one JSON object.
 pub fn records(file: &Path) -> Result<()> {
     let replay = crate::load_replay(file)?;
-    println!("{}", ibc_replay::records_json(&replay, true));
+    let json = ibc_replay::records_json::<ibc_engine::Match>(&replay, true)
+        .map_err(|e| anyhow!("{}: {e}", file.display()))?;
+    println!("{json}");
     Ok(())
 }

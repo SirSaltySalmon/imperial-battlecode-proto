@@ -1,15 +1,15 @@
-//! The `.ibcr` byte format (version 2):
+//! The `.ibcr` byte format (version 3):
 //!
 //! ```text
 //! "IBCR"                      4 bytes magic
-//! format version              u32 little-endian (2)
+//! format version              u32 little-endian (3)
 //! DEFLATE(payload)            raw deflate stream (no zlib header)
 //!
 //! payload = header JSON (one line, serde_json of `Header`) '\n' body
 //! body    = varint tick_count, then per tick:
 //!             varint event_count, then per event one of
-//!               0x00 Act      varint unit, varint kind, zigzag a, zigzag b, zigzag c
-//!               0x01 MemWrite varint unit, varint scope, varint off, varint len, bytes
+//!               0x00 Input    varint unit, varint len, bytes   (public: every view keeps it)
+//!               0x01 Input    varint unit, varint len, bytes   (private to the unit's team)
 //!               0x02 Fault    varint unit          (the bot of this unit crashed at this point of the tick)
 //!             world hash after the step, u64 little-endian
 //!             then for team A and team B, unless the header marks the team redacted:
@@ -20,89 +20,24 @@
 //!                 0x02 Draw   varint unit, varint kind, zigzag x0, y0, x1, y1, varint color
 //! ```
 //!
-//! Version 1 (one combined state hash per tick, no records) is not read: its hashes cannot be split, so this
-//! build could not verify it anyway.
+//! An input's bytes are the game's (`Game::take_recorded`); nothing here reads them. Versions 1 and 2 are not
+//! read: their events were the shooter's actions and memory writes in a layout of their own, and version 1
+//! has one combined state hash per tick, which cannot be split. Re-run the match.
 
 use crate::{Event, Header, Record, Replay, TickRecord, FORMAT_VERSION, MAGIC};
-use ibc_engine::Input;
+use ibc_game::wire::{put_varint, put_zigzag, Reader};
 
-fn put_varint(out: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        out.push((v as u8) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-
-fn put_zigzag(out: &mut Vec<u8>, v: i32) {
-    put_varint(out, ((v << 1) ^ (v >> 31)) as u32 as u64);
-}
-
-struct Reader<'a> {
-    b: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn byte(&mut self) -> Result<u8, String> {
-        let v = *self.b.get(self.pos).ok_or("replay body truncated")?;
-        self.pos += 1;
-        Ok(v)
-    }
-    fn varint(&mut self) -> Result<u64, String> {
-        let mut v = 0u64;
-        let mut shift = 0;
-        loop {
-            let b = self.byte()?;
-            if shift >= 64 {
-                return Err("replay body: varint too long".into());
-            }
-            v |= ((b & 0x7f) as u64) << shift;
-            if b & 0x80 == 0 {
-                return Ok(v);
-            }
-            shift += 7;
-        }
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        u32::try_from(self.varint()?).map_err(|_| "replay body: value out of range".to_string())
-    }
-    fn zigzag(&mut self) -> Result<i32, String> {
-        let v = self.u32()?;
-        Ok(((v >> 1) as i32) ^ -((v & 1) as i32))
-    }
-    fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
-    }
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let end = self.pos.checked_add(n).filter(|&e| e <= self.b.len()).ok_or("replay body truncated")?;
-        let s = &self.b[self.pos..end];
-        self.pos = end;
-        Ok(s)
-    }
-    fn bytes(&mut self) -> Result<Vec<u8>, String> {
-        let len = self.varint()? as usize;
-        Ok(self.take(len)?.to_vec())
-    }
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put_varint(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
 }
 
 fn put_event(out: &mut Vec<u8>, e: &Event) {
     match e {
-        Event::Input(Input::Act { unit, kind, a, b, c }) => {
-            out.push(0);
+        Event::Input { unit, private, data } => {
+            out.push(*private as u8);
             put_varint(out, *unit as u64);
-            put_varint(out, *kind as u64);
-            put_zigzag(out, *a);
-            put_zigzag(out, *b);
-            put_zigzag(out, *c);
-        }
-        Event::Input(Input::MemWrite { unit, scope, off, data }) => {
-            out.push(1);
-            put_varint(out, *unit as u64);
-            put_varint(out, *scope as u64);
-            put_varint(out, *off as u64);
-            put_varint(out, data.len() as u64);
-            out.extend_from_slice(data);
+            put_bytes(out, data);
         }
         Event::Fault(unit) => {
             out.push(2);
@@ -113,12 +48,9 @@ fn put_event(out: &mut Vec<u8>, e: &Event) {
 
 fn get_event(r: &mut Reader) -> Result<Event, String> {
     Ok(match r.byte()? {
-        0 => {
-            Event::Input(Input::Act { unit: r.u32()?, kind: r.u32()?, a: r.zigzag()?, b: r.zigzag()?, c: r.zigzag()? })
-        }
-        1 => Event::Input(Input::MemWrite { unit: r.u32()?, scope: r.u32()?, off: r.u32()?, data: r.bytes()? }),
+        t @ (0 | 1) => Event::Input { unit: r.u32()?, private: t == 1, data: r.bytes()?.to_vec() },
         2 => Event::Fault(r.u32()?),
-        t => return Err(format!("replay body: unknown event tag {t}")),
+        t => return Err(format!("unknown event tag {t}")),
     })
 }
 
@@ -127,8 +59,7 @@ fn put_record(out: &mut Vec<u8>, rec: &Record) {
         Record::Log { unit, text } => {
             out.push(0);
             put_varint(out, *unit as u64);
-            put_varint(out, text.len() as u64);
-            out.extend_from_slice(text);
+            put_bytes(out, text);
         }
         Record::Fuel { unit, used, out_of_fuel } => {
             out.push(1);
@@ -150,18 +81,18 @@ fn put_record(out: &mut Vec<u8>, rec: &Record) {
 
 fn get_record(r: &mut Reader) -> Result<Record, String> {
     Ok(match r.byte()? {
-        0 => Record::Log { unit: r.u32()?, text: r.bytes()? },
+        0 => Record::Log { unit: r.u32()?, text: r.bytes()?.to_vec() },
         1 => {
             let (unit, used) = (r.u32()?, r.varint()?);
             let out_of_fuel = match r.byte()? {
                 0 => false,
                 1 => true,
-                b => return Err(format!("replay body: bad out_of_fuel flag {b}")),
+                b => return Err(format!("bad out_of_fuel flag {b}")),
             };
             Record::Fuel { unit, used, out_of_fuel }
         }
         2 => Record::Draw((r.u32()?, r.u32()?, r.zigzag()?, r.zigzag()?, r.zigzag()?, r.zigzag()?, r.u32()?)),
-        t => return Err(format!("replay body: unknown record tag {t}")),
+        t => return Err(format!("unknown record tag {t}")),
     })
 }
 
@@ -174,12 +105,9 @@ fn get_tick(r: &mut Reader, redacted: [bool; 2]) -> Result<TickRecord, String> {
     for _ in 0..ne {
         t.events.push(get_event(r)?);
     }
-    t.hashes.world = r.u64()?;
-    for team in 0..2 {
-        if redacted[team] {
-            continue;
-        }
-        t.hashes.memory[team] = r.u64()?;
+    t.hashes.world = r.u64_le()?;
+    for team in (0..2).filter(|&team| !redacted[team]) {
+        t.hashes.memory[team] = r.u64_le()?;
         let nr = r.varint()? as usize;
         t.private[team].reserve(nr.min(PREALLOC_CAP));
         for _ in 0..nr {
@@ -187,6 +115,19 @@ fn get_tick(r: &mut Reader, redacted: [bool; 2]) -> Result<TickRecord, String> {
         }
     }
     Ok(t)
+}
+
+fn get_body(body: &[u8], redacted: [bool; 2]) -> Result<Vec<TickRecord>, String> {
+    let mut r = Reader::new(body);
+    let n = r.varint()? as usize;
+    let mut ticks = Vec::with_capacity(n.min(PREALLOC_CAP));
+    for _ in 0..n {
+        ticks.push(get_tick(&mut r, redacted)?);
+    }
+    if !r.is_done() {
+        return Err("trailing bytes".into());
+    }
+    Ok(ticks)
 }
 
 impl Replay {
@@ -235,15 +176,7 @@ impl Replay {
         if header.team_size == 0 {
             return Err("replay header is invalid: team_size is 0".into());
         }
-        let mut r = Reader { b: &payload[nl + 1..], pos: 0 };
-        let n = r.varint()? as usize;
-        let mut ticks = Vec::with_capacity(n.min(PREALLOC_CAP));
-        for _ in 0..n {
-            ticks.push(get_tick(&mut r, header.redacted)?);
-        }
-        if r.pos != r.b.len() {
-            return Err("replay body: trailing bytes".into());
-        }
+        let ticks = get_body(&payload[nl + 1..], header.redacted).map_err(|e| format!("replay body: {e}"))?;
         Ok(Replay { header, ticks })
     }
 }

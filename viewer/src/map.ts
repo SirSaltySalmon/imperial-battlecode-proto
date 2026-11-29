@@ -1,4 +1,4 @@
-// The static map, parsed from the replay header's `map_text` (same grammar as `Map::parse` in the engine),
+// The static map, parsed from the replay header's `scenario` (same grammar as `Map::parse` in the engine),
 // and the wall ray test the viewer uses for vision cones and bullet trails. Rendering only: floats are fine.
 
 import { TILE, TILE_FLOOR, TILE_LOW, TILE_WALL, type Vec2 } from "./types";

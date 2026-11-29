@@ -40,8 +40,9 @@ pub fn rules_json(rules: &Ruleset) -> String {
     host::rules_json(rules)
 }
 
-/// Everything a bot can do to the world. A replay is the list of these per tick: every accepted `Act`, and per
-/// team and scope one `MemWrite` of what the team's accepted writes left in memory (`Match::take_inputs`).
+/// Everything a bot can do to the world. A replay records these per tick (`Input::into_recorded`): every
+/// accepted `Act`, and per team and scope one `MemWrite` of what the team's accepted writes left in memory
+/// (`Match::take_inputs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     Act { unit: u32, kind: u32, a: i32, b: i32, c: i32 },

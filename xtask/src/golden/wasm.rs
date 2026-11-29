@@ -136,7 +136,7 @@ fn play(ibc: &Path, case: &Case, bot_a: &Path, bot_b: &Path, out_dir: &Path) -> 
     };
 
     let mut self_check = Vec::new();
-    if let Err(e) = ibc_replay::verify(&replay) {
+    if let Err(e) = ibc_replay::verify::<ibc_engine::Match>(&replay) {
         self_check.push(format!(
             "the native engine of this checkout does not reproduce the replay `ibc run` wrote: {e}"
         ));

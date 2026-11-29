@@ -16,10 +16,24 @@ describe(".ibcr container", () => {
   it("rejects a bad magic and an unknown format version", () => {
     expect(() => parseContainer(new Uint8Array([1, 2, 3]))).toThrow(/bad magic/);
     expect(() => parseContainer(new TextEncoder().encode("NOPE0000rest"))).toThrow(/bad magic/);
-    expect(() => parseContainer(container(headerJson(), undefined, 3))).toThrow(/format version 3/);
+    expect(() => parseContainer(container(headerJson(), undefined, 4))).toThrow(/format version 4/);
     expect(() => parseContainer(container(headerJson(), undefined, 0))).toThrow(/format version 0/);
-    // Format 1 headers still parse, so the page can pick the engine build named in them.
+    // Format 1 and 2 containers still open, so the page can pick the engine build named in them.
     expect(parseContainer(container(headerJson(), undefined, 1)).formatVersion).toBe(1);
+    expect(parseContainer(container(headerJson(), undefined, 2)).formatVersion).toBe(2);
+  });
+
+  it("reads a format 2 header in format 3's names", () => {
+    const old = JSON.parse(headerJson()) as Record<string, unknown>;
+    delete old.scenario;
+    delete old.scenario_hash;
+    const rules = { core: "c", weapons: "w", abilities: "a", economy: "e" };
+    const h = parseHeaderJson(JSON.stringify({ ...old, map_text: MAP_TEXT, map_hash: "96f9", rules }));
+    expect([h.scenario, h.scenario_hash]).toEqual([MAP_TEXT, "96f9"]);
+    expect(h.rules?.map((r) => r.name)).toEqual(["core", "weapons", "abilities", "economy"]);
+    expect(h.rules?.[3].text).toBe("e");
+    expect("map_text" in h).toBe(false);
+    expect(() => parseHeaderJson(JSON.stringify({ engine_version: "0.1.0" }))).toThrow(/no scenario/);
   });
 
   it("reads the header without needing the body", async () => {
@@ -27,7 +41,7 @@ describe(".ibcr container", () => {
     const h = await readHeader(container(headerJson(), body));
     expect(h.engine_version).toBe("0.1.0");
     expect(h.bots.map((b) => b.name)).toEqual(["alpha", "beta"]);
-    expect(h.map_text).toBe(MAP_TEXT);
+    expect(h.scenario).toBe(MAP_TEXT);
   });
 
   it("reads a header from a view into a larger buffer", async () => {
@@ -51,7 +65,7 @@ describe(".ibcr container", () => {
   });
 
   it("is not fooled by `seed` inside a string", () => {
-    const text = headerJson({ map_text: 'x,"seed":7', seed: 42 });
+    const text = headerJson({ scenario: 'x,"seed":7', seed: 42 });
     expect(parseHeaderJson(text).seed).toBe("42");
   });
 
@@ -203,9 +217,9 @@ describe.skipIf(!existsSync(wasm) || !existsSync(sample))("engine module with fi
     expect(last.tick).toBe(header.result.ticks);
     const tl = buildTimeline(store);
     expect(tl.rounds.filter((r) => r.winner !== null)).toHaveLength(header.result.score[0] + header.result.score[1]);
-    expect(parseMap(header.map_text).width).toBeGreaterThan(0);
-    // Format 2: rules in the header, both teams' records in the full fixture.
-    expect(header.rules?.core).toContain("team_size");
+    expect(parseMap(header.scenario).width).toBeGreaterThan(0);
+    // Rules in the header by name, both teams' records in the full fixture.
+    expect(header.rules?.find((r) => r.name === "core")?.text).toContain("team_size");
     expect(header.redacted).toEqual([false, false]);
     const records = parseRecords(engine.records());
     expect(records.redacted).toEqual([false, false]);

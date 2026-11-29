@@ -5,6 +5,7 @@ use super::server::{respond, Request, Response, Site};
 use super::session::{Mode, Session};
 use super::{prepare, Setup};
 use ibc_abi::*;
+use ibc_engine::{Input, Match};
 use ibc_replay::Event;
 use ibc_runner::{BotSpec, MatchOutput};
 use serde_json::{json, Value};
@@ -142,13 +143,21 @@ impl Running {
     }
 }
 
+/// The shooter's input behind a recorded event, if it is one.
+fn input(e: &Event) -> Option<Input> {
+    match e {
+        Event::Input { unit, data, .. } => Some(Input::decode(*unit, data).unwrap()),
+        Event::Fault(_) => None,
+    }
+}
+
 /// The acts recorded in the replay for `unit` in the ticks `ticks`, by kind.
 fn recorded(out: &MatchOutput, unit: u32, ticks: std::ops::Range<u64>) -> Vec<u32> {
     out.replay.ticks[ticks.start as usize..ticks.end as usize]
         .iter()
         .flat_map(|t| &t.events)
-        .filter_map(|e| match e {
-            Event::Input(ibc_engine::Input::Act { unit: u, kind, .. }) if *u == unit => Some(*kind),
+        .filter_map(|e| match input(e) {
+            Some(Input::Act { unit: u, kind, .. }) if u == unit => Some(kind),
             _ => None,
         })
         .collect()
@@ -287,13 +296,13 @@ fn a_scripted_turn_based_session_replays() {
     let drafts: Vec<i32> = out.replay.ticks[..draft_ticks as usize]
         .iter()
         .flat_map(|t| &t.events)
-        .filter_map(|e| match e {
-            Event::Input(ibc_engine::Input::Act {
+        .filter_map(|e| match input(e) {
+            Some(Input::Act {
                 unit,
                 kind: A_DRAFT,
                 a,
                 ..
-            }) if team.contains(unit) => Some(*a),
+            }) if team.contains(&unit) => Some(a),
             _ => None,
         })
         .collect();
@@ -314,9 +323,9 @@ fn a_scripted_turn_based_session_replays() {
         recorded(&out, me, t1..t2).contains(&A_MOVE),
         "the bot has the unit back"
     );
-    ibc_replay::verify(&out.replay).unwrap();
+    ibc_replay::verify::<Match>(&out.replay).unwrap();
     let again = ibc_replay::Replay::decode(&out.replay.encode()).unwrap();
-    ibc_replay::verify(&again).unwrap();
+    ibc_replay::verify::<Match>(&again).unwrap();
 }
 
 #[test]
@@ -360,7 +369,7 @@ fn active_mode_passes_time_only_while_the_player_acts() {
     p.json("POST", "/run", r#"{"running":true}"#);
     p.until("free-running time", |p| p.tick() >= t + 5);
     p.json("POST", "/run", r#"{"running":false}"#);
-    ibc_replay::verify(&p.quit().replay).unwrap();
+    ibc_replay::verify::<Match>(&p.quit().replay).unwrap();
 }
 
 #[test]
@@ -393,7 +402,7 @@ fn realtime_runs_on_its_clock_once_started() {
     p.json("POST", "/run", r#"{"running":false}"#);
     let out = p.quit();
     assert_eq!(out.replay.header.bots[0].name, "human+mates");
-    ibc_replay::verify(&out.replay).unwrap();
+    ibc_replay::verify::<Match>(&out.replay).unwrap();
 }
 
 #[test]
@@ -451,7 +460,7 @@ fn serves_the_page_and_rejects_what_it_must() {
         json!(0),
         "nothing above advanced the match"
     );
-    ibc_replay::verify(&p.quit().replay).unwrap();
+    ibc_replay::verify::<Match>(&p.quit().replay).unwrap();
 }
 
 #[test]
@@ -485,7 +494,7 @@ fn a_chosen_kit_replaces_the_bots_draft() {
         "the walker drafts kit 1, the chosen kit wins: {}",
         s["view"]["me"]
     );
-    ibc_replay::verify(&p.quit().replay).unwrap();
+    ibc_replay::verify::<Match>(&p.quit().replay).unwrap();
 
     let err = prepare(Setup {
         map_text: MAP.into(),

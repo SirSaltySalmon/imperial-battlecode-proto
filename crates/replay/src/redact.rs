@@ -1,10 +1,9 @@
-//! Views of a replay that hide a team's private data: its memory writes, its memory hashes, its records
-//! (logs, per-turn fuel, debug drawings) and which module it fielded (the header's bot name and hash, which
-//! would let others count a team's versions). Actions, faults and the world hash stay, so every view
-//! re-simulates to the same world and still verifies.
+//! Views of a replay that hide a team's private data: its private inputs (for the shooter, its memory
+//! writes), its memory hashes, its records (logs, per-turn fuel, debug drawings) and which module it fielded
+//! (the header's bot name and hash, which would let others count a team's versions). Public inputs, faults
+//! and the world hash stay, so every view re-simulates to the same world and still verifies.
 
 use crate::{Event, Replay};
-use ibc_engine::Input;
 
 /// Which team's private data a view keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +36,9 @@ impl Replay {
         let h = &self.header;
         let owner = |unit: u32| h.unit_team(unit);
         for t in &mut self.ticks {
-            t.events.retain(|e| !matches!(e, Event::Input(Input::MemWrite { unit, .. }) if owner(*unit) == team));
+            t.events.retain(
+                |e| !matches!(e, Event::Input { unit, private: true, .. } if owner(*unit) == team),
+            );
             t.hashes.memory[team] = 0;
             t.private[team].clear();
         }

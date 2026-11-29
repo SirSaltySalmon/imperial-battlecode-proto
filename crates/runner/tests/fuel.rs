@@ -255,7 +255,7 @@ fn a_trap_faults_only_its_unit() {
     assert_eq!(out.summary.teams[1].faults, 0);
     assert!(out.summary.faults.iter().all(|f| f.team == 0 && f.tick == 2 && f.reason.contains("unreachable")));
     // faults are part of the replay, so it still verifies
-    ibc_replay::verify(&out.replay).unwrap();
+    ibc_replay::verify::<Match>(&out.replay).unwrap();
 }
 
 #[test]
@@ -277,10 +277,10 @@ fn same_match_twice_is_byte_identical() {
 #[test]
 fn replay_verifies_and_roundtrips() {
     let out = run(bot("mover", MOVER), bot("getter", GETTER));
-    ibc_replay::verify(&out.replay).unwrap();
+    ibc_replay::verify::<Match>(&out.replay).unwrap();
     let decoded = ibc_replay::Replay::decode(&out.replay.encode()).unwrap();
     assert_eq!(decoded, out.replay);
-    ibc_replay::verify(&decoded).unwrap();
+    ibc_replay::verify::<Match>(&decoded).unwrap();
     assert_eq!(decoded.header.wasmtime_version, ibc_runner::WASMTIME_VERSION);
     assert_eq!(decoded.header.result.ticks, TICKS);
 }
@@ -301,7 +301,7 @@ fn frames_are_collected_on_request() {
     assert_eq!(frames.len(), 6, "initial state + one per tick");
     // the same frames come out of the replay
     let mut again = Vec::new();
-    out.replay.simulate(|m| again.push(m.frame_json())).unwrap();
+    out.replay.simulate(|m: &Match| again.push(m.frame_json())).unwrap();
     assert_eq!(frames, again);
 }
 
@@ -346,14 +346,17 @@ fn memory_calls_check_first_and_the_replay_keeps_one_write_per_team() {
     let writes: Vec<(usize, usize, u32, u32, Vec<u8>)> = (r.ticks.iter().enumerate())
         .flat_map(|(i, t)| t.events.iter().map(move |e| (i, e)))
         .filter_map(|(i, e)| match e {
-            ibc_replay::Event::Input(ibc_engine::Input::MemWrite { unit, scope, off, data }) => {
-                Some((i, r.header.unit_team(*unit), *scope, *off, data.clone()))
-            }
+            ibc_replay::Event::Input { unit, private: true, data } => match ibc_engine::Input::decode(*unit, data) {
+                Ok(ibc_engine::Input::MemWrite { unit, scope, off, data }) => {
+                    Some((i, r.header.unit_team(unit), scope, off, data))
+                }
+                other => panic!("a private input that is not a memory write: {other:?}"),
+            },
             _ => None,
         })
         .collect();
     // Ten units made two accepted writes each and two refused ones: one input per team is left.
     let draft = |team| (0, team, ibc_abi::MEM_DRAFT, 4, vec![1, 2, 3, 4]);
     assert_eq!(writes, [draft(0), draft(1)]);
-    ibc_replay::verify(r).unwrap();
+    ibc_replay::verify::<Match>(r).unwrap();
 }
