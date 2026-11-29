@@ -1,10 +1,12 @@
 //! Imperial Battlecode coordinator: the job queue and lease protocol of `docs/JOBS.md` (part B), plus
 //! teams, submissions, series, ratings and the ladder. One process, one data directory:
-//! `<data>/coordinator.sqlite` (WAL) and `<data>/blobs/`.
+//! `<data>/coordinator.sqlite` (WAL) and `<data>/blobs/`. The library names no game: a binary that links
+//! one describes it as an `ibc_game::GameInfo` and hands it to `cli::run`.
 
 pub mod accounts;
 pub mod api;
 pub mod blobs;
+pub mod cli;
 pub mod config;
 pub mod db;
 pub mod error;

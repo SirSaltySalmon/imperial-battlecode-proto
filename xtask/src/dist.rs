@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Packages whose binaries are shipped, when they exist.
-const SHIPPED: &[&str] = &["ibc-cli", "ibc-worker", "ibc-coordinator"];
+const SHIPPED: &[&str] = &["ibc-cli", "ibc-worker", "ibc-server"];
 
 struct Shipped {
     version: String,

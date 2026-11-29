@@ -5,18 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Imperial Battlecode coordinator: job queue, lease protocol v1, submissions, ladder. One process, one data directory."
 
-[lib]
-path = "src/lib.rs"
-
-[[bin]]
-name = "ibc-coordinator"
-path = "src/main.rs"
-
+# A library only: it knows the game as one `ibc_game::GameInfo`, which the binary (apps/coordinator, package
+# ibc-server) builds from the game it links and hands to `cli::run`.
 [dependencies]
-ibc-rating = { path = "../rating" }
+ibc-rating = { workspace = true }
 ibc-game = { workspace = true }
-# The game the binary plays (`src/main.rs`); the library knows it only as an `ibc_game::GameInfo`.
-ibc-engine = { workspace = true }
 ibc-replay = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }

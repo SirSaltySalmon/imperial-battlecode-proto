@@ -1,9 +1,11 @@
-//! `ibc-coordinator`: flags and environment in, one HTTP server out.
+//! The `ibc-coordinator` command line: flags and environment in, one HTTP server out. The binary is a few
+//! lines in the app that links a game (apps/coordinator): it describes its game as a `GameInfo` and calls
+//! `run`.
 
+use crate::config::{Config, Scenarios};
+use crate::App;
 use clap::{CommandFactory, FromArgMatches, Parser};
-use ibc_coordinator::config::{Config, Scenarios};
-use ibc_coordinator::App;
-use ibc_game::{GameInfo, Rules};
+use ibc_game::GameInfo;
 use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -104,9 +106,9 @@ struct Args {
     #[arg(long, env = "IBC_TOURNAMENT_PAUSE_SECS", default_value_t = 3600)]
     tournament_pause_secs: u64,
     #[command(flatten)]
-    auth: ibc_coordinator::accounts::AuthArgs,
+    auth: crate::accounts::AuthArgs,
     #[command(flatten)]
-    moderation: ibc_coordinator::ratelimit::ModerationArgs,
+    moderation: crate::ratelimit::ModerationArgs,
     /// Built web platform served at `/`. Default: `web/dist` beside the binary, else under the working directory
     #[arg(long, env = "IBC_WEB_DIR")]
     web_dir: Option<PathBuf>,
@@ -182,12 +184,8 @@ fn page_dir(given: &Option<PathBuf>, name: &str) -> anyhow::Result<Option<PathBu
         .find(|dir| dir.join("index.html").is_file()))
 }
 
-/// The game this coordinator runs a ladder of: the shooter, under the rules compiled into this build.
-fn game() -> GameInfo {
-    GameInfo::of::<ibc_engine::Entry>(&Rules::builtin())
-}
-
-fn config(args: &Args) -> anyhow::Result<Config> {
+/// The configuration of a ladder of `game`, from the flags.
+fn config(args: &Args, game: GameInfo) -> anyhow::Result<Config> {
     if args.admin_token.is_empty() {
         anyhow::bail!("--admin-token must not be empty");
     }
@@ -226,7 +224,7 @@ fn config(args: &Args) -> anyhow::Result<Config> {
             "--lease-secs, --max-attempts, --max-timeouts and --ranked-games must be at least 1"
         );
     }
-    let defaults = Config::new(game());
+    let defaults = Config::new(game);
     let lease_ms = (args.lease_secs * 1000) as i64;
     Ok(Config {
         admin_token: args.admin_token.clone(),
@@ -273,14 +271,16 @@ fn config(args: &Args) -> anyhow::Result<Config> {
     })
 }
 
+/// The coordinator binary of a ladder of `game`: a maintenance command (`backup`, `prune-replays`), or the
+/// server the flags and the environment describe, until Ctrl-C.
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    if let Some(done) = ibc_coordinator::maintenance::from_args(std::env::args_os().collect()) {
+pub async fn run(game: GameInfo) -> anyhow::Result<()> {
+    if let Some(done) = crate::maintenance::from_args(std::env::args_os().collect()) {
         return done;
     }
     let matches = command(|name| std::env::var_os(name)).get_matches();
     let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
-    let app = App::open(config(&args)?, &args.data)?;
+    let app = App::open(config(&args, game)?, &args.data)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     eprintln!(
         "ibc-coordinator listening on http://{} (data: {})",
@@ -306,13 +306,20 @@ async fn main() -> anyhow::Result<()> {
         let _ = tokio::signal::ctrl_c().await;
         eprintln!("shutting down");
     };
-    ibc_coordinator::serve(app, listener, shutdown).await?;
+    crate::serve(app, listener, shutdown).await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibc_game::Rules;
+    use ibc_testgame::{TestGame, TestRules};
+
+    /// The flags describe any game's ladder the same way: the tests run one of the test game.
+    fn game() -> GameInfo {
+        GameInfo::of::<TestGame>(&TestRules::builtin())
+    }
 
     /// `Args` from the required flags and these, whatever the environment of the test holds.
     fn args(flags: &[&str]) -> Args {
@@ -347,56 +354,24 @@ mod tests {
 
     #[test]
     fn workers_register_with_the_admin_token_unless_given_another() {
-        assert_eq!(config(&args(&[])).unwrap().registration_token, "admin");
-        let given = config(&args(&["--registration-token", "reg"])).unwrap();
+        assert_eq!(
+            config(&args(&[]), game()).unwrap().registration_token,
+            "admin"
+        );
+        let given = config(&args(&["--registration-token", "reg"]), game()).unwrap();
         assert_eq!(given.registration_token, "reg");
         for flag in ["--registration-token", "--trusted-registration-token"] {
-            assert!(config(&args(&[flag, ""])).is_err(), "{flag} \"\"");
+            assert!(config(&args(&[flag, ""]), game()).is_err(), "{flag} \"\"");
         }
-    }
-
-    /// The shooter's `GameInfo` gives the upload check what the coordinator once read from the ruleset and
-    /// from its hand-copied list of the shooter's imports.
-    #[test]
-    fn the_shooter_is_described_as_the_coordinator_used_to_know_it() {
-        let cfg = config(&args(&[])).unwrap();
-        let imports = [
-            "end_turn",
-            "fuel_remaining",
-            "count",
-            "get",
-            "act",
-            "los",
-            "raycast",
-            "mem_read",
-            "mem_write",
-            "debug_draw",
-            "log",
-        ];
-        assert_eq!(
-            (cfg.game.import_module, &cfg.game.imports[..]),
-            ("ibc", &imports[..])
-        );
-        assert_eq!(ibc_coordinator::wasmcheck::Abi::of(&cfg.game).ibc, imports);
-
-        let rules = ibc_engine::Ruleset::builtin();
-        assert_eq!(cfg.languages(), ["cpp", "rust"]);
-        for language in ["rust", "cpp", "default", "zig"] {
-            let cap = rules.language(language).memory_cap(rules.memory_bytes);
-            assert_eq!(
-                (cfg.memory_cap(language), cap),
-                (8 << 20, 8 << 20),
-                "{language}"
-            );
-        }
-        assert_eq!(cfg.allowance("rust"), Some(rules.language("rust")));
-        assert_eq!(cfg.allowance("default"), None);
     }
 
     #[test]
     fn games_are_played_on_maps_unless_told_otherwise() {
-        assert_eq!(config(&args(&[])).unwrap().scenarios, Scenarios::Required);
-        let none = config(&args(&["--scenarios", "none"])).unwrap();
+        assert_eq!(
+            config(&args(&[]), game()).unwrap().scenarios,
+            Scenarios::Required
+        );
+        let none = config(&args(&["--scenarios", "none"]), game()).unwrap();
         assert_eq!(none.scenarios, Scenarios::None);
         let bad = command(|_| Some(OsString::new())).try_get_matches_from([
             "ibc-coordinator",

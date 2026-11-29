@@ -5,14 +5,15 @@ over the lease protocol of [`docs/JOBS.md`](../../docs/JOBS.md) (part B, v1), an
 series, ratings and the ladder. One process, one data directory, no other services.
 
 The coordinator never runs a match and does not link wasmtime, so it does not have to be redeployed when
-the game changes: the patch is three strings set through the API. The library knows the game only as one
-`ibc_game::GameInfo` in its `Config` (languages, memory cap, imports); the binary builds it from the
-engine's built-in rules.
+the game changes: the patch is three strings set through the API. This crate is a library that names no
+game: it knows the game only as one `ibc_game::GameInfo` in its `Config` (languages, memory cap, imports).
+The `ibc-coordinator` binary is `apps/coordinator` (package `ibc-server`), which builds that `GameInfo`
+from its game's built-in rules and hands it to `cli::run`.
 
 ## Run it on one box
 
 ```
-cargo build --release -p ibc-coordinator
+cargo build --release -p ibc-server
 target/release/ibc-coordinator --data /var/lib/ibc --listen 127.0.0.1:8080 \
     --admin-token "$ADMIN" --registration-token "$WORKER_SECRET" --trusted-registration-token "$TRUSTED_SECRET" \
     --ranked-interval-secs 600 --rating-system weng-lin
@@ -118,8 +119,9 @@ binary as a blob first): `{"engine": .., "ruleset_hash": .., "wasmtime": .., "ru
   handling in the standard (exnref) encoding, as the runner accepts (`wasmcheck::FEATURES`), size cap,
   initial-memory cap, imports only from the game's import module (`ibc` for the shooter) and the WASI
   functions the runner provides, exports `_start` and `memory`. The game's imports come from its
-  `ibc_game::GameInfo`, which `src/main.rs` builds; the WASI list in `src/wasmcheck.rs` mirrors
-  `ibc_runner::WASI_IMPORTS`, so keep the two in sync. A patch registered with `imports` replaces either list.
+  `ibc_game::GameInfo`, which the binary (`apps/coordinator/src/main.rs`) builds; the WASI list in
+  `src/wasmcheck.rs` mirrors `ibc_runner::WASI_IMPORTS`, so keep the two in sync. A patch registered with
+  `imports` replaces either list.
   Maps are stored, not parsed: check them with `ibc` first.
 
 ### Ratings
