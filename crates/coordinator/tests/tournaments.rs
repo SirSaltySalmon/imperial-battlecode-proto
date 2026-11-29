@@ -334,7 +334,7 @@ async fn double_elimination_runs_to_a_champion() {
     let games = run_out(&h, &w).await;
     let view = public_view(&h, &id).await;
     assert_eq!(view["status"], "finished", "{view}");
-    // The mock gives every map to the bot with the smaller hash: that team wins everything 3-0.
+    // The mock gives every game to the bot with the smaller hash: that team wins everything 3-0.
     let best = names
         .iter()
         .min_by_key(|n| sha256_hex(&bot_wasm(n)))
@@ -365,10 +365,11 @@ async fn double_elimination_runs_to_a_champion() {
     assert_eq!(reset["state"], "empty");
     assert!(reset["a"].is_null() && reset["b"].is_null() && reset["series_id"].is_null());
     for p in &played {
-        assert_eq!(p["decided_by"], "maps");
-        let maps = p["maps_won"].as_array().unwrap();
-        assert_eq!(maps[0].as_f64().unwrap() + maps[1].as_f64().unwrap(), 3.0);
-        assert_eq!(p["rounds_won"].as_array().unwrap().len(), 2);
+        assert_eq!(p["decided_by"], "games");
+        let won = p["games_won"].as_array().unwrap();
+        assert_eq!(won[0].as_f64().unwrap() + won[1].as_f64().unwrap(), 3.0);
+        assert_eq!(p["score"].as_array().unwrap().len(), 2);
+        assert!(p.get("maps_won").is_none() && p.get("rounds_won").is_none());
     }
     let last = view["rounds"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["stage"], "final");
@@ -540,7 +541,7 @@ async fn play_batch(
     jobs.len()
 }
 
-/// Run a two-team tournament where every map is a draw with the given score; returns its only pairing.
+/// Run a two-team tournament where every game is a draw with the given score; returns its only pairing.
 async fn all_draws(h: &Harness, w: &MockWorker, score: [i64; 2]) -> Value {
     let id = create(
         h,
@@ -560,25 +561,25 @@ async fn all_draws(h: &Harness, w: &MockWorker, score: [i64; 2]) -> Value {
 }
 
 #[tokio::test]
-async fn level_pairings_go_to_rounds_then_seed() {
+async fn level_pairings_go_to_score_then_seed() {
     let h = Harness::new(|_| {});
     let teams = setup(&h, &["alpha", "beta"]).await;
     let w = MockWorker::register(&h, "w", false).await;
 
-    // Level on maps and rounds: the higher seed (alpha, first by name among equal ratings) advances.
+    // Level on games and score: the higher seed (alpha, first by name among equal ratings) advances.
     let p = all_draws(&h, &w, [6, 6]).await;
     assert_eq!(p["decided_by"], "seed");
-    assert_eq!(p["maps_won"], json!([1.5, 1.5]));
-    assert_eq!(p["rounds_won"], json!([18, 18]));
+    assert_eq!(p["games_won"], json!([1.5, 1.5]));
+    assert_eq!(p["score"], json!([18, 18]));
     assert_eq!(p["winner"], teams[0].0.as_str());
     assert_eq!(p["seed_a"], 1);
 
-    // Level on maps, not on rounds: the engine slot with more rounds alternates between the teams, so
-    // with three maps one team won 2 x 7 + 5 and the other 2 x 5 + 7.
+    // Level on games, not on score: the engine slot with the larger score alternates between the teams,
+    // so over three games one team scored 2 x 7 + 5 and the other 2 x 5 + 7.
     let p = all_draws(&h, &w, [7, 5]).await;
-    assert_eq!(p["decided_by"], "rounds");
-    let rounds = p["rounds_won"].as_array().unwrap();
-    let (a, b) = (rounds[0].as_i64().unwrap(), rounds[1].as_i64().unwrap());
+    assert_eq!(p["decided_by"], "score");
+    let score = p["score"].as_array().unwrap();
+    let (a, b) = (score[0].as_i64().unwrap(), score[1].as_i64().unwrap());
     assert_eq!(a + b, 36);
     assert_ne!(a, b);
     let expected = if a > b { &p["a"] } else { &p["b"] };
@@ -615,7 +616,32 @@ async fn a_patch_change_leaves_a_started_tournament_on_its_patch() {
     h.app.sweep().unwrap();
     let view = public_view(&h, &id).await;
     assert_eq!(view["status"], "finished");
-    assert_eq!(pairings(&view)[0]["decided_by"], "maps");
+    assert_eq!(pairings(&view)[0]["decided_by"], "games");
+}
+
+#[tokio::test]
+async fn pairings_stored_under_the_old_decided_by_names_read_back_under_the_new() {
+    let h = Harness::new(|_| {});
+    setup(&h, &["alpha", "beta"]).await;
+    let id = create(&h, "single", json!({"kind": "all"})).await;
+    act(&h, &id, "lock").await;
+    act(&h, &id, "start").await;
+    let w = MockWorker::register(&h, "w", false).await;
+    run_out(&h, &w).await;
+    // Rows decided before `decided_by` was named for games in general hold "maps" and "rounds".
+    for (stored, shown) in [("maps", "games"), ("rounds", "score"), ("seed", "seed")] {
+        h.app
+            .db
+            .tx(|tx| {
+                Ok(tx.execute(
+                    "UPDATE tournament_matches SET decided_by = ?2 WHERE tournament_id = ?1",
+                    rusqlite::params![id, stored],
+                )?)
+            })
+            .unwrap();
+        let view = public_view(&h, &id).await;
+        assert_eq!(pairings(&view)[0]["decided_by"], shown, "stored {stored:?}");
+    }
 }
 
 #[tokio::test]

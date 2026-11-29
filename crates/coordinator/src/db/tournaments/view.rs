@@ -154,8 +154,8 @@ fn pairing_view(idx: usize, state: &MatchState, entrants: &[Entrant], row: &Matc
         "match": idx, "state": status,
         "a": team(a), "b": team(b), "a_name": name(a), "b_name": name(b), "seed_a": seed(a), "seed_b": seed(b),
         "series_id": row.series_id,
-        "maps_won": row.map_halves.map(|h| [f64::from(h[0]) / 2.0, f64::from(h[1]) / 2.0]),
-        "rounds_won": row.rounds,
+        "games_won": row.game_halves.map(|h| [f64::from(h[0]) / 2.0, f64::from(h[1]) / 2.0]),
+        "score": row.score,
         "winner": team(state.winner),
         "decided_by": row.decided_by,
     })

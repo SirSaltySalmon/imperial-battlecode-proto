@@ -26,13 +26,13 @@ function side(p: Pairing, s: "a" | "b"): HTMLElement {
   const id = s === "a" ? p.a : p.b;
   const seed = s === "a" ? p.seed_a : p.seed_b;
   const won = p.winner !== null && p.winner === id;
-  const maps = p.maps_won ? p.maps_won[s === "a" ? 0 : 1] : null;
+  const games = p.games_won ? p.games_won[s === "a" ? 0 : 1] : null;
   return h(
     "div",
     { class: won ? "side winner" : "side" },
     h("span", { class: "seed" }, seed !== null ? String(seed) : ""),
     id ? link(href(`/teams/${id}`), pairingSide(p, s)) : h("span", { class: "muted" }, pairingSide(p, s)),
-    h("span", { class: "maps-won" }, maps !== null ? String(maps) : ""),
+    h("span", { class: "games-won" }, games !== null ? String(games) : ""),
   );
 }
 

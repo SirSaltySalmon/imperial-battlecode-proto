@@ -1,5 +1,5 @@
 //! Elimination brackets: the shape of a single or double elimination bracket for `n` seeded entrants, who
-//! reaches each match given the results so far, and how a pairing that played several maps is decided.
+//! reaches each match given the results so far, and how a pairing that played several games is decided.
 //!
 //! A bracket is a pure function of (format, number of entrants), so the coordinator stores only the results
 //! and rebuilds the shape when it needs it.
@@ -306,23 +306,23 @@ pub fn champion(states: &[MatchState]) -> Seat {
         .unwrap_or(Seat::Pending)
 }
 
-/// One map of a pairing, from the pairing's side A: the map's outcome (`None`: it has no result, e.g. it
-/// could not be run or ended unfinished) and the rounds each side won on it.
+/// One game of a pairing, from the pairing's side A: the game's outcome (`None`: it has no result, e.g. it
+/// could not be run or ended unfinished) and each side's score in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct MapResult {
+pub struct GameResult {
     pub outcome: Option<Outcome>,
-    pub rounds: [u32; 2],
+    pub score: [u32; 2],
 }
 
 /// What decided a pairing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum DecidedBy {
-    /// More maps won.
-    Maps,
-    /// Level on maps; more rounds won across all maps (regulation and overtime alike).
-    Rounds,
+    /// More games won.
+    Games,
+    /// Level on games; the larger score summed over all games.
+    Score,
     /// Level on both; the higher seed advanced. Organisers should look at it.
     Seed,
 }
@@ -330,30 +330,30 @@ pub enum DecidedBy {
 impl DecidedBy {
     pub fn name(self) -> &'static str {
         match self {
-            DecidedBy::Maps => "maps",
-            DecidedBy::Rounds => "rounds",
+            DecidedBy::Games => "games",
+            DecidedBy::Score => "score",
             DecidedBy::Seed => "seed",
         }
     }
 }
 
-/// A decided pairing. Maps are counted in halves so that a drawn map is half a map to each side.
+/// A decided pairing. Games are counted in halves so that a drawn game is half a game to each side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PairingResult {
-    pub map_halves: [u32; 2],
-    pub rounds_won: [u32; 2],
+    pub game_halves: [u32; 2],
+    pub score: [u32; 2],
     pub winner: Side,
     pub decided_by: DecidedBy,
 }
 
-/// Decide a pairing: more maps won (a draw is half to each); if level, more rounds won across the maps; if
-/// still level, the higher seed (smaller 0-based `seeds` entry) advances.
-pub fn decide(maps: &[MapResult], seeds: [u32; 2]) -> PairingResult {
+/// Decide a pairing: more games won (a draw is half to each); if level, the larger score summed over the
+/// games; if still level, the higher seed (smaller 0-based `seeds` entry) advances.
+pub fn decide(games: &[GameResult], seeds: [u32; 2]) -> PairingResult {
     let mut halves = [0u32; 2];
-    let mut rounds = [0u32; 2];
-    for m in maps {
-        match m.outcome {
+    let mut score = [0u32; 2];
+    for g in games {
+        match g.outcome {
             Some(Outcome::AWins) => halves[0] = halves[0].saturating_add(2),
             Some(Outcome::BWins) => halves[1] = halves[1].saturating_add(2),
             Some(Outcome::Draw) => {
@@ -363,22 +363,22 @@ pub fn decide(maps: &[MapResult], seeds: [u32; 2]) -> PairingResult {
             None => {}
         }
         // Scores come from workers: saturate rather than overflow on nonsense.
-        rounds[0] = rounds[0].saturating_add(m.rounds[0]);
-        rounds[1] = rounds[1].saturating_add(m.rounds[1]);
+        score[0] = score[0].saturating_add(g.score[0]);
+        score[1] = score[1].saturating_add(g.score[1]);
     }
     let by = |x: [u32; 2]| (x[0] != x[1]).then_some(if x[0] > x[1] { Side::A } else { Side::B });
     let (winner, decided_by) = if let Some(side) = by(halves) {
-        (side, DecidedBy::Maps)
-    } else if let Some(side) = by(rounds) {
-        (side, DecidedBy::Rounds)
+        (side, DecidedBy::Games)
+    } else if let Some(side) = by(score) {
+        (side, DecidedBy::Score)
     } else if seeds[0] <= seeds[1] {
         (Side::A, DecidedBy::Seed)
     } else {
         (Side::B, DecidedBy::Seed)
     };
     PairingResult {
-        map_halves: halves,
-        rounds_won: rounds,
+        game_halves: halves,
+        score,
         winner,
         decided_by,
     }
@@ -626,58 +626,58 @@ mod tests {
         assert_eq!(build(Format::Double, 2).len(), 1);
     }
 
-    fn map(outcome: Option<Outcome>, a: u32, b: u32) -> MapResult {
-        MapResult {
+    fn game(outcome: Option<Outcome>, a: u32, b: u32) -> GameResult {
+        GameResult {
             outcome,
-            rounds: [a, b],
+            score: [a, b],
         }
     }
 
     #[test]
     fn tie_break_chain() {
         use Outcome::*;
-        // Maps first, whatever the rounds say.
+        // Games first, whatever the score says.
         let r = decide(
             &[
-                map(Some(AWins), 7, 6),
-                map(Some(BWins), 0, 7),
-                map(Some(AWins), 7, 5),
+                game(Some(AWins), 7, 6),
+                game(Some(BWins), 0, 7),
+                game(Some(AWins), 7, 5),
             ],
             [1, 0],
         );
         assert_eq!(
-            (r.winner, r.decided_by, r.map_halves),
-            (Side::A, DecidedBy::Maps, [4, 2])
+            (r.winner, r.decided_by, r.game_halves),
+            (Side::A, DecidedBy::Games, [4, 2])
         );
-        assert_eq!(r.rounds_won, [14, 18]);
-        // A drawn map is half each: 1.5 - 1.5, then rounds.
+        assert_eq!(r.score, [14, 18]);
+        // A drawn game is half each: 1.5 - 1.5, then score.
         let r = decide(
             &[
-                map(Some(AWins), 7, 3),
-                map(Some(BWins), 5, 7),
-                map(Some(Draw), 6, 6),
+                game(Some(AWins), 7, 3),
+                game(Some(BWins), 5, 7),
+                game(Some(Draw), 6, 6),
             ],
             [0, 1],
         );
         assert_eq!(
-            (r.winner, r.decided_by, r.map_halves),
-            (Side::A, DecidedBy::Rounds, [3, 3])
+            (r.winner, r.decided_by, r.game_halves),
+            (Side::A, DecidedBy::Score, [3, 3])
         );
-        // Level on maps and rounds: the higher seed (smaller index) advances, from either side.
+        // Level on games and score: the higher seed (smaller index) advances, from either side.
         let level = [
-            map(Some(AWins), 7, 5),
-            map(Some(BWins), 5, 7),
-            map(Some(Draw), 6, 6),
+            game(Some(AWins), 7, 5),
+            game(Some(BWins), 5, 7),
+            game(Some(Draw), 6, 6),
         ];
         let r = decide(&level, [3, 2]);
         assert_eq!((r.winner, r.decided_by), (Side::B, DecidedBy::Seed));
         let r = decide(&level, [2, 3]);
         assert_eq!((r.winner, r.decided_by), (Side::A, DecidedBy::Seed));
-        // Maps without a result count no map but keep their rounds.
-        let r = decide(&[map(None, 4, 2), map(Some(Draw), 6, 6)], [1, 0]);
+        // Games without a result count no game but keep their score.
+        let r = decide(&[game(None, 4, 2), game(Some(Draw), 6, 6)], [1, 0]);
         assert_eq!(
-            (r.winner, r.decided_by, r.map_halves),
-            (Side::A, DecidedBy::Rounds, [1, 1])
+            (r.winner, r.decided_by, r.game_halves),
+            (Side::A, DecidedBy::Score, [1, 1])
         );
         // Nothing played at all: seed.
         let r = decide(&[], [1, 0]);

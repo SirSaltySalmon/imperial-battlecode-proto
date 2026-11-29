@@ -5,9 +5,9 @@
 //!
 //! The bracket's shape is a pure function of (format, number of entrants), so only the result of each
 //! bracket match is stored (`tournament_matches`); the seats are recomputed from the results. A pairing is
-//! decided when its series closes (`on_series_closed`, called by `league::finalize_ready`): more maps won,
-//! then more rounds won, then the higher seed (flagged as `decided_by = "seed"`). The first decision stands:
-//! a series a quarantine reopens later does not change the bracket. Views live in `view`.
+//! decided when its series closes (`on_series_closed`, called by `league::finalize_ready`): more games won,
+//! then the larger summed score, then the higher seed (flagged as `decided_by = "seed"`). The first decision
+//! stands: a series a quarantine reopens later does not change the bracket. Views live in `view`.
 
 use super::jobs::{self, Enqueued};
 use super::league::slot_winner;
@@ -16,7 +16,9 @@ use crate::error::{ApiError, ApiResult};
 use crate::model::{BotRef, Class, JobSpec, MapRef};
 use crate::rating::{Outcome, RatingHook};
 use crate::util::random_hex;
-use ibc_rating::bracket::{self, BracketMatch, Format, MapResult, MatchState, Seat, Side};
+use ibc_rating::bracket::{
+    self, BracketMatch, DecidedBy, Format, GameResult, MatchState, Seat, Side,
+};
 use ibc_rating::rng::mix64;
 use ibc_rating::Winner;
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -406,13 +408,25 @@ fn load_entrants(tx: &Transaction, id: &str) -> ApiResult<Vec<Entrant>> {
 #[derive(Default)]
 struct MatchRow {
     series_id: Option<String>,
-    map_halves: Option<[u32; 2]>,
-    rounds: Option<[u32; 2]>,
+    game_halves: Option<[u32; 2]>,
+    score: Option<[u32; 2]>,
     winner: Option<Side>,
     decided_by: Option<String>,
 }
 
+/// `decided_by` as stored, under its current name: rows decided before its values were named for games in
+/// general hold `"maps"` and `"rounds"`.
+fn current_decided_by(stored: String) -> String {
+    match stored.as_str() {
+        "maps" => DecidedBy::Games.name().to_owned(),
+        "rounds" => DecidedBy::Score.name().to_owned(),
+        _ => stored,
+    }
+}
+
 fn load_matches(tx: &Transaction, id: &str) -> ApiResult<Vec<MatchRow>> {
+    // `map_halves_a/b` hold the game halves and `rounds_a/b` the summed score: columns keep the names they
+    // were created with, since the schema only ever adds columns.
     let mut st = tx.prepare_cached(
         "SELECT series_id, map_halves_a, map_halves_b, rounds_a, rounds_b, winner_side, decided_by
          FROM tournament_matches WHERE tournament_id = ?1 ORDER BY idx",
@@ -428,12 +442,12 @@ fn load_matches(tx: &Transaction, id: &str) -> ApiResult<Vec<MatchRow>> {
         };
         Ok(MatchRow {
             series_id: r.get(0)?,
-            map_halves: pair(1)?,
-            rounds: pair(3)?,
+            game_halves: pair(1)?,
+            score: pair(3)?,
             winner: r
                 .get::<_, Option<i64>>(5)?
                 .map(|s| if s == 0 { Side::A } else { Side::B }),
-            decided_by: r.get(6)?,
+            decided_by: r.get::<_, Option<String>>(6)?.map(current_decided_by),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -621,18 +635,18 @@ pub fn on_series_closed(tx: &Transaction, series: &[String], now: i64) -> ApiRes
                 |r| r.get(0),
             )?)
         };
-        let maps: Vec<MapResult> = games.iter().filter_map(|g| g.result).collect();
-        let r = bracket::decide(&maps, [seed(&team_a)?, seed(&team_b)?]);
+        let results: Vec<GameResult> = games.iter().filter_map(|g| g.result).collect();
+        let r = bracket::decide(&results, [seed(&team_a)?, seed(&team_b)?]);
         tx.execute(
             "UPDATE tournament_matches SET map_halves_a = ?3, map_halves_b = ?4, rounds_a = ?5, rounds_b = ?6,
                winner_side = ?7, decided_by = ?8 WHERE tournament_id = ?1 AND idx = ?2",
             params![
                 tournament_id,
                 idx,
-                r.map_halves[0],
-                r.map_halves[1],
-                r.rounds_won[0],
-                r.rounds_won[1],
+                r.game_halves[0],
+                r.game_halves[1],
+                r.score[0],
+                r.score[1],
                 i64::from(r.winner == Side::B),
                 r.decided_by.name()
             ],
@@ -665,7 +679,7 @@ fn needs_replay(
 
 struct SeriesGame {
     /// From the series' team A; `None` if the game was not played.
-    result: Option<MapResult>,
+    result: Option<GameResult>,
     /// Dead-lettered: it could not be run.
     dead: bool,
     /// Dead-lettered by a patch change.
@@ -692,7 +706,7 @@ fn series_games(tx: &Transaction, series_id: &str) -> ApiResult<Vec<SeriesGame>>
             .then(|| result.and_then(|s| serde_json::from_str::<Value>(&s).ok()))
             .flatten();
         out.push(SeriesGame {
-            result: result.map(|v| map_result(&v, swapped)),
+            result: result.map(|v| game_result(&v, swapped)),
             dead: state == "dead",
             superseded: state == "dead" && error.as_deref() == Some(PATCH_SUPERSEDED),
         });
@@ -700,9 +714,9 @@ fn series_games(tx: &Transaction, series_id: &str) -> ApiResult<Vec<SeriesGame>>
     Ok(out)
 }
 
-/// One finished game from the series' team A (`swapped`: team A played in engine slot B). `score` is
-/// rounds won by engine slot; an unfinished game keeps its rounds but has no outcome.
-fn map_result(result: &Value, swapped: bool) -> MapResult {
+/// One finished game from the series' team A (`swapped`: team A played in engine slot B). The result's
+/// `score` is by engine slot; an unfinished game keeps its score but has no outcome.
+fn game_result(result: &Value, swapped: bool) -> GameResult {
     let score = |i: usize| {
         result
             .get("score")
@@ -716,9 +730,9 @@ fn map_result(result: &Value, swapped: bool) -> MapResult {
         (Winner::SlotA, false) | (Winner::SlotB, true) => Outcome::AWins,
         (Winner::SlotA, true) | (Winner::SlotB, false) => Outcome::BWins,
     });
-    MapResult {
+    GameResult {
         outcome,
-        rounds: if swapped {
+        score: if swapped {
             [slot_b, slot_a]
         } else {
             [slot_a, slot_b]

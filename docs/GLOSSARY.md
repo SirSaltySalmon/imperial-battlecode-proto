@@ -106,9 +106,9 @@ series against you.
 set time, seeded from the ladder, on maps hidden until it starts.
 
 **Pairing.** One bracket match-up in a tournament round: two teams play every tournament map, one game each.
-**decided_by** records how the pairing was won: `maps` (more maps won), `rounds` (maps level, more rounds won
-across all its maps, overtime included), or `seed` (both level, the higher seed advanced; flagged for the
-organisers). `null` while unfinished.
+**decided_by** records how the pairing was won: `games` (more games won), `score` (games level, the larger
+game `score` summed over its games: rounds won, overtime included), or `seed` (both level, the higher seed
+advanced; flagged for the organisers). `null` while unfinished.
 
 ## Versions
 

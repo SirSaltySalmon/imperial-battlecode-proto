@@ -49,8 +49,8 @@ const pairing = (over: Partial<Pairing> = {}): Pairing => ({
   b: "t2",
   seed_a: 1,
   seed_b: 8,
-  maps_won: [1, 1],
-  rounds_won: [20, 20],
+  games_won: [1, 1],
+  score: [20, 20],
   winner: "t1",
   decided_by: "seed",
   ...over,
@@ -138,9 +138,10 @@ describe("series", () => {
 describe("brackets", () => {
   it("flags seed decisions and says how a pairing was decided", () => {
     expect(isFlagged(pairing())).toBe(true);
-    expect(isFlagged(pairing({ decided_by: "maps" }))).toBe(false);
-    expect(decidedText(pairing({ decided_by: "maps", maps_won: [2, 1] }))).toBe("maps 2–1");
-    expect(decidedText(pairing({ decided_by: "rounds" }))).toBe("rounds 20–20");
+    expect(isFlagged(pairing({ decided_by: "games" }))).toBe(false);
+    expect(decidedText(pairing({ decided_by: "games", games_won: [2, 1] }))).toBe("games 2–1");
+    expect(decidedText(pairing({ decided_by: "score", score: [25, 24] }))).toBe("score 25–24");
+    expect(decidedText(pairing())).toBe("higher seed (level on games and score)");
     expect(decidedText(pairing({ decided_by: null }))).toBe("");
   });
   it("names sides", () => {
