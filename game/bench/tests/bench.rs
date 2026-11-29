@@ -49,6 +49,7 @@ fn fake(id: usize, map: &str, seed: u64, a_rounds: i32, b_rounds: i32) -> GameRe
     };
     // Make every game unique so nothing is dropped as an exact repeat.
     r.ticks = 1000 + id as u32;
+    r.digest = format!("{id:016x}");
     r.rounds = vec![RoundRec {
         round: 1,
         winner: 0,
@@ -136,8 +137,8 @@ fn exact_repeats_are_not_evidence() {
     for k in 0..10 {
         for id in [2 * k, 2 * k + 1] {
             let mut r = fake(id, "m", k as u64, 7, 0);
-            r.ticks = 500;
-            r.rounds.clear();
+            // The same game whatever the seed: the summary's digest says so.
+            r.digest = "000000000000beef".into();
             results.push(r);
         }
     }

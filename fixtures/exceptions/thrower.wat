@@ -7,8 +7,9 @@
 ;; loop catches it with `catch $miss`, adds the payload to its count, writes the count (4 bytes, little
 ;; endian) to stdout, moves and ends its turn.
 ;;
-;; Played by game/cli/tests/shooter_exceptions.rs. The platform's tests use a copy with the test game's
-;; imports (platform/runner/tests/fixtures/thrower.wat), which the runner plays and the upload check accepts.
+;; Played by game/cli/tests/shooter_exceptions.rs and accepted by the upload check with the shooter's imports
+;; (apps/coordinator/src/main.rs): the two must agree on it. The platform's tests use a copy with the test
+;; game's imports (platform/runner/tests/fixtures/thrower.wat).
 (module
   (import "ibc" "end_turn" (func $end_turn))
   (import "ibc" "act" (func $act (param i32 i32 i32 i32) (result i32)))

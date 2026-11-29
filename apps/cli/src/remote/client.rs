@@ -188,8 +188,8 @@ impl Client {
         };
         match result {
             Ok(resp) if (200..300).contains(&resp.status()) => Ok(resp),
-            Ok(resp) => Err(status_error(resp.status(), resp)),
-            Err(ureq::Error::Status(code, resp)) => Err(status_error(code, resp)),
+            Ok(resp) => Err(status_error(path, resp.status(), resp)),
+            Err(ureq::Error::Status(code, resp)) => Err(status_error(path, code, resp)),
             Err(ureq::Error::Transport(t)) => Err(CliError::new(
                 EXIT_ERROR,
                 "network",
@@ -235,8 +235,9 @@ fn retry_after_header(resp: &ureq::Response) -> Option<u64> {
         .and_then(|v| v.trim().parse().ok())
 }
 
-/// Turn a non-2xx answer into an error: the server's `{error, message, retry_after}` when it sent one.
-fn status_error(status: u16, resp: ureq::Response) -> CliError {
+/// Turn a non-2xx answer to `path` into an error: the server's `{error, message, retry_after}` when it
+/// sent one.
+fn status_error(path: &str, status: u16, resp: ureq::Response) -> CliError {
     let header_wait = retry_after_header(&resp);
     let text = bytes_of(resp)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
@@ -250,6 +251,13 @@ fn status_error(status: u16, resp: ureq::Response) -> CliError {
     };
     let (code, message) = match field("error") {
         Some(code) => (code, field("message").unwrap_or_default()),
+        None if text.trim().is_empty() => (
+            format!("http_{status}"),
+            format!(
+                "the server answered {status} to /v1/{} with no body",
+                path_only(path)
+            ),
+        ),
         None => (format!("http_{status}"), truncate(text.trim(), 300)),
     };
     let body_wait = body
@@ -269,6 +277,10 @@ fn status_error(status: u16, resp: ureq::Response) -> CliError {
         status: Some(status),
         retry_after: header_wait.or(body_wait),
     }
+}
+
+fn path_only(path: &str) -> &str {
+    path.split('?').next().unwrap_or(path)
 }
 
 fn truncate(s: &str, max: usize) -> String {

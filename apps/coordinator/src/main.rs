@@ -54,4 +54,21 @@ mod tests {
         assert_eq!(cfg.allowance("rust"), Some(rules.language("rust")));
         assert_eq!(cfg.allowance("default"), None);
     }
+
+    /// The modules game/cli/tests/shooter_exceptions.rs gives the shooter's runner pass the upload check in
+    /// the standard encoding of exception handling only: the two agree on what a bot may use.
+    #[test]
+    fn the_upload_check_takes_the_shooters_exception_bots_as_the_runner_does() {
+        use ibc_coordinator::wasmcheck::{check_wasm, Limits};
+        let limits = Limits {
+            max_bytes: 1 << 20,
+            max_memory_bytes: 1 << 20,
+        };
+        let module = |wat: &str| wat::parse_str(wat).unwrap();
+        let thrower = module(include_str!("../../../fixtures/exceptions/thrower.wat"));
+        assert_eq!(check_wasm(&thrower, &limits, &game()), Ok(()));
+        let legacy = module(include_str!("../../../fixtures/exceptions/legacy.wat"));
+        let err = check_wasm(&legacy, &limits, &game()).unwrap_err();
+        assert!(err.contains("legacy_exceptions"), "{err}");
+    }
 }

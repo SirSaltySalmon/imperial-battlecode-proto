@@ -1008,6 +1008,7 @@ dependencies = [
  "ibc-engine",
  "ibc-game",
  "serde_json",
+ "wat",
 ]
 
 [[package]]

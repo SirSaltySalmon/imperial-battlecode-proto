@@ -1,6 +1,6 @@
 //! Wasm exception handling with the shooter: a bot that throws and catches keeps playing and moving; the
-//! legacy encoding is refused. The modules (fixtures/exceptions) are the ones the platform's tests give the
-//! runner and the coordinator's upload check (platform/runner/tests/fixtures), with the shooter's imports.
+//! legacy encoding is refused. The coordinator's upload check is tested on the same modules
+//! (fixtures/exceptions, apps/coordinator/src/main.rs), so the two agree on what a bot may use.
 //! Moved from `ibc-runner`'s tests, which play a test game now (`ibc-testgame`); the shooter is tested here,
 //! where it meets the platform.
 
@@ -11,9 +11,9 @@ use the_game::{Match, Ruleset};
 const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
 const TICKS: u32 = 40;
 
-/// Throws and catches across calls every turn (see the file).
+/// Throws and catches across calls every turn (see the file). The upload check accepts it.
 const THROWER: &str = include_str!("../../../fixtures/exceptions/thrower.wat");
-/// The legacy `try`/`catch` encoding, refused here.
+/// The legacy `try`/`catch` encoding, refused here and by the upload check.
 const LEGACY: &str = include_str!("../../../fixtures/exceptions/legacy.wat");
 
 const IDLE: &str = r#"(module
