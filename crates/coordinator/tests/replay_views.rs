@@ -5,20 +5,17 @@ mod common;
 use axum::http::StatusCode;
 use common::{Harness, MockWorker, ADMIN};
 use ibc_coordinator::util::sha256_hex;
-use ibc_engine::abi::{Host, A_MOVE, DEBUG_LINE, MEM_TEAM};
-use ibc_engine::{Map, Match, Ruleset};
 use ibc_replay::{
-    hash_hex, BotInfo, Game as _, Header, HeaderRules, Keep, MatchResult, Record, Replay,
-    ReplayWriter,
+    hash_hex, BotInfo, Game, Header, HeaderRules, Keep, MatchResult, Record, Replay, ReplayWriter,
+    Rules,
 };
+use ibc_testgame::{TestGame, TestRules};
 use serde_json::{json, Value};
 
-const MAP: &str = include_str!("../../../maps/crossfire.ibcmap");
-
-/// A short scripted match in which every unit writes memory, logs, uses fuel and draws.
+/// A short scripted match of the test game (`ibc-testgame`; the coordinator serves any game's replays) in
+/// which every unit moves, writes its team's memory, logs, uses fuel and draws.
 fn real_replay(seed: u64) -> Replay {
-    let rules = Ruleset::builtin();
-    let map = Map::parse(MAP).unwrap();
+    let rules = TestRules::builtin();
     let bot = |n: &str| BotInfo {
         name: n.into(),
         sha256: sha256_hex(n.as_bytes()),
@@ -27,13 +24,13 @@ fn real_replay(seed: u64) -> Replay {
         memory_multiplier: 1.0,
     };
     let header = Header {
-        engine_version: ibc_engine::ENGINE_VERSION.into(),
+        engine_version: TestGame::ENGINE_VERSION.into(),
         ruleset_hash: hash_hex(rules.hash()),
-        scenario_hash: hash_hex(map.hash()),
-        scenario: MAP.into(),
+        scenario_hash: hash_hex(TestGame::scenario_hash("").unwrap()),
+        scenario: String::new(),
         seed,
         wasmtime_version: String::new(),
-        abi_version: ibc_engine::abi::ABI_VERSION,
+        abi_version: TestGame::ABI_VERSION,
         bots: [bot("a"), bot("b")],
         result: MatchResult {
             winner: None,
@@ -45,7 +42,7 @@ fn real_replay(seed: u64) -> Replay {
         redacted: [false, false],
         rules: HeaderRules::of(&rules),
     };
-    let mut m = Match::new(rules, map, seed);
+    let mut m = TestGame::new(rules, "", seed).unwrap();
     let mut w = ReplayWriter::new(Header {
         team_size: m.unit_count() / 2,
         ..header
@@ -53,9 +50,9 @@ fn real_replay(seed: u64) -> Replay {
     for t in 0..20u32 {
         for unit in m.turn_order() {
             let team = m.unit_team(unit) as usize;
-            m.act(unit, A_MOVE, (t * 1000 + unit * 77) as i32, 300, 0);
-            m.mem_write(unit, MEM_TEAM, unit, &[t as u8]);
-            m.debug_draw(unit, DEBUG_LINE, 0, 0, 100, 100, 0x00ff00);
+            m.push(unit, ((t * 1000 + unit * 77) % 9) as i32 - 4);
+            m.stash(unit, unit, &[t as u8]);
+            m.draw((unit, 1, 0, 0, 100, 100, 0x00ff00));
             w.record(
                 team,
                 Record::Log {
@@ -196,7 +193,7 @@ async fn replay_views_hide_the_other_teams_private_data() {
             get(&h, &match_id, "?view=public", None).await.1,
             public.encode()
         );
-        ibc_replay::verify::<Match>(&public).unwrap();
+        ibc_replay::verify::<TestGame>(&public).unwrap();
 
         for (team, side) in [(alpha, alpha_side), (beta, 1 - alpha_side)] {
             let (status, mine) = get(&h, &match_id, "?view=team", Some(&team.1)).await;
@@ -207,7 +204,7 @@ async fn replay_views_hide_the_other_teams_private_data() {
             assert_eq!(mine.header.bots[side].name, names[side]);
             assert!(mine.ticks.iter().all(|t| t.private[1 - side].is_empty()));
             assert!(mine.ticks.iter().any(|t| !t.private[side].is_empty()));
-            ibc_replay::verify::<Match>(&mine).unwrap();
+            ibc_replay::verify::<TestGame>(&mine).unwrap();
         }
 
         let status = |r: (StatusCode, Vec<u8>)| r.0;

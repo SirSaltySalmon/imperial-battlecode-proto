@@ -5,8 +5,9 @@
 //! decided by Cranelift for the CPU it compiles for, so that depth is not a function of the module. The
 //! runner counts the stack in stack units instead (`src/stack.rs`).
 
-use ibc_engine::{Match, Ruleset};
+use ibc_game::Rules;
 use ibc_runner::{run_match, BotSpec, MatchConfig, MatchOutput, MAX_STACK_UNITS};
+use ibc_testgame::{TestGame, TestRules};
 use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Trap};
 
 /// What each level of the recursion keeps in its frame across the recursive call.
@@ -67,7 +68,7 @@ fn recurser(frame: Frame) -> String {
     }
     format!(
         r#"(module
-  (import "ibc" "log" (func $log (param i32 i32) (result i32)))
+  (import "testgame" "log" (func $log (param i32 i32) (result i32)))
   (memory (export "memory") 1)
   (data (i32.const 0) "\n")
   (global $g (mut i64) (i64.const 0))
@@ -89,7 +90,7 @@ fn native_depth(frame: Frame, max_wasm_stack: usize) -> u32 {
     let mut store = Store::new(&engine, 0u32);
     let mut linker = Linker::new(&engine);
     linker
-        .func_wrap("ibc", "log", |mut c: Caller<'_, u32>, _ptr: i32, _len: i32| -> i32 {
+        .func_wrap("testgame", "log", |mut c: Caller<'_, u32>, _ptr: i32, _len: i32| -> i32 {
             *c.data_mut() += 1;
             0
         })
@@ -134,18 +135,18 @@ fn native_fault_depth_depends_on_frame_layout_and_stack_size() {
 /// `_start` only calls `$f`: no params, locals or operands, so 2 units.
 const START_UNITS: u32 = 2;
 
-fn run_recurser(frame: Frame, stack_limit: i32) -> MatchOutput {
-    let mut rules = Ruleset::builtin();
+fn run_recurser(frame: Frame, stack_limit: u32) -> MatchOutput {
+    let mut rules = TestRules::builtin();
     rules.stack_limit = stack_limit;
     let idle = r#"(module
-      (import "ibc" "end_turn" (func $end_turn))
+      (import "testgame" "end_turn" (func $end_turn))
       (memory (export "memory") 1)
       (func (export "_start") (loop $l (call $end_turn) (br $l))))"#;
     let bot =
         |name: &str, wat: &str| BotSpec::new(name, wat::parse_str(wat).unwrap());
-    run_match::<Match>(MatchConfig {
+    run_match::<TestGame>(MatchConfig {
         rules,
-        scenario: include_str!("../../../maps/crossfire.ibcmap").into(),
+        scenario: String::new(),
         seed: 1,
         bots: [bot("recurser", &recurser(frame)), bot("idle", idle)],
         log_limit: 8 << 20,
@@ -171,10 +172,10 @@ fn levels(out: &MatchOutput) -> Vec<(u32, String)> {
 /// stack units, whatever Cranelift makes of the frame.
 #[test]
 fn the_depth_is_the_limit_over_the_frame_cost() {
-    let limit = Ruleset::builtin().stack_limit;
+    let limit = TestRules::builtin().stack_limit;
     for frame in FRAMES {
         let out = run_recurser(frame, limit);
-        let expected = (limit as u32 - START_UNITS) / frame.units();
+        let expected = (limit - START_UNITS) / frame.units();
         for (depth, rest) in levels(&out) {
             assert_eq!(depth, expected, "{frame:?}");
             assert!(
@@ -183,7 +184,7 @@ fn the_depth_is_the_limit_over_the_frame_cost() {
             );
         }
         // The fault is a replay input like any other.
-        ibc_replay::verify::<Match>(&out.replay).unwrap();
+        ibc_replay::verify::<TestGame>(&out.replay).unwrap();
     }
 }
 
@@ -192,7 +193,7 @@ fn the_depth_is_the_limit_over_the_frame_cost() {
 #[test]
 fn the_limit_comes_before_the_native_stack() {
     for frame in FRAMES {
-        let out = run_recurser(frame, MAX_STACK_UNITS as i32);
+        let out = run_recurser(frame, MAX_STACK_UNITS);
         let expected = (MAX_STACK_UNITS - START_UNITS) / frame.units();
         for (depth, rest) in levels(&out) {
             assert_eq!(depth, expected, "{frame:?}: {rest}");
@@ -203,19 +204,19 @@ fn the_limit_comes_before_the_native_stack() {
 
 #[test]
 fn a_limit_above_what_the_runner_supports_is_refused() {
-    let mut rules = Ruleset::builtin();
-    rules.stack_limit = MAX_STACK_UNITS as i32 + 1;
+    let mut rules = TestRules::builtin();
+    rules.stack_limit = MAX_STACK_UNITS + 1;
     let wasm = wat::parse_str(recurser(Frame::Thin)).unwrap();
     let bot = || BotSpec::new("recurser", wasm.clone());
     let cfg = MatchConfig {
         rules,
-        scenario: include_str!("../../../maps/crossfire.ibcmap").into(),
+        scenario: String::new(),
         seed: 1,
         bots: [bot(), bot()],
         log_limit: 1024,
         max_ticks: Some(1),
         frames: false,
     };
-    let err = run_match::<Match>(cfg).err().expect("refused").to_string();
+    let err = run_match::<TestGame>(cfg).err().expect("refused").to_string();
     assert!(err.contains("stack_limit"), "{err}");
 }

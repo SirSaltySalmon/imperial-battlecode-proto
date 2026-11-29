@@ -919,6 +919,7 @@ dependencies = [
  "ibc-game",
  "ibc-rating",
  "ibc-replay",
+ "ibc-testgame",
  "rand",
  "rusqlite",
  "serde",
@@ -974,8 +975,8 @@ dependencies = [
 name = "ibc-replay"
 version = "0.3.0"
 dependencies = [
- "ibc-engine",
  "ibc-game",
+ "ibc-testgame",
  "miniz_oxide",
  "serde",
  "serde_json",
@@ -988,10 +989,9 @@ name = "ibc-runner"
 version = "0.3.0"
 dependencies = [
  "anyhow",
- "ibc-abi",
- "ibc-engine",
  "ibc-game",
  "ibc-replay",
+ "ibc-testgame",
  "serde",
  "serde_json",
  "wasm-encoder",
@@ -1017,6 +1017,13 @@ dependencies = [
  "saver",
  "serde_json",
  "utility",
+]
+
+[[package]]
+name = "ibc-testgame"
+version = "0.3.0"
+dependencies = [
+ "ibc-game",
 ]
 
 [[package]]
