@@ -4,7 +4,9 @@
 use crate::error::{ApiError, ApiResult};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
-use rand::{Rng, RngCore};
+use rand::rand_core::UnwrapErr;
+use rand::rngs::SysRng;
+use rand::{RngExt, TryRng};
 
 /// A browser session lasts this long from sign-in.
 pub const SESSION_MS: i64 = 7 * 86_400_000;
@@ -152,7 +154,9 @@ fn argon2(memory_kib: u32) -> ApiResult<Argon2<'static>> {
 /// A PHC string (`$argon2id$v=19$m=...`): the parameters and salt travel with the hash.
 pub fn hash_password(password: &str, memory_kib: u32) -> ApiResult<String> {
     let mut salt = [0u8; 16];
-    rand::rngs::OsRng.fill_bytes(&mut salt);
+    SysRng
+        .try_fill_bytes(&mut salt)
+        .map_err(ApiError::internal)?;
     let salt = SaltString::encode_b64(&salt).map_err(ApiError::internal)?;
     Ok(argon2(memory_kib)?
         .hash_password(password.as_bytes(), &salt)
@@ -179,9 +183,9 @@ pub fn verify_password(stored: Option<&str>, password: &str, memory_kib: u32) ->
 const CODE_ALPHABET: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
 
 fn random_code(len: usize) -> String {
-    let mut rng = rand::rngs::OsRng;
+    let mut rng = UnwrapErr(SysRng);
     (0..len)
-        .map(|_| CODE_ALPHABET[rng.gen_range(0..CODE_ALPHABET.len())] as char)
+        .map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char)
         .collect()
 }
 
