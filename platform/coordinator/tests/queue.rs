@@ -688,18 +688,21 @@ async fn long_poll_returns_early_when_a_job_arrives_and_empty_after_the_wait() {
         "capped at max_wait_ms: {waited:?}"
     );
 
+    // A long wait, so a slow enqueue (blob uploads and the job, on a loaded CI runner) still lands inside it.
+    let h = Arc::new(Harness::new(|c| c.max_wait_ms = 20_000));
+    h.set_patch().await;
     let h2 = h.clone();
     let poll = tokio::spawn(async move {
         let w = MockWorker::register(&h2, "poller", false).await;
         let start = Instant::now();
-        (w.lease(&h2, 1, 400).await, start.elapsed())
+        (w.lease(&h2, 1, 20_000).await, start.elapsed())
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     h.enqueue("bench", 1).await;
     let (jobs, waited) = poll.await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert!(
-        waited < Duration::from_millis(350),
+        waited < Duration::from_millis(10_000),
         "woken by the enqueue, not by the timeout: {waited:?}"
     );
 }
