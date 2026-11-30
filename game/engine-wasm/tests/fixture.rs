@@ -14,6 +14,15 @@ fn fixture_replay_loads_and_verifies() {
     assert_eq!(r.rules, ibc_engine_wasm::rules());
 }
 
+/// The container reads back what it writes for a real match: the fixture decodes, re-encodes and decodes to
+/// the same replay.
+#[test]
+fn fixture_replay_round_trips_through_the_codec() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/sample.ibcr")).unwrap();
+    let r = ibc_replay::Replay::decode(&bytes).unwrap();
+    assert_eq!(ibc_replay::Replay::decode(&r.encode()).unwrap(), r);
+}
+
 /// The viewer names weapons from this export, so every weapon in `rules/weapons.toml` must be in it, in id
 /// order.
 #[test]
