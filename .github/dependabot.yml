@@ -1,14 +1,17 @@
 # Monthly and grouped: one PR per ecosystem, so dependency upkeep costs one CI run a month, not twenty.
+# Cargo groups minor and patch updates only. A major bump is breaking, so each gets its own PR and one that
+# does not compile cannot hold back the rest (#37 grouped five majors and built none of them).
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: monthly
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 5
     groups:
       cargo:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
       # Wasmtime is part of the patch identity (fuel counts are version specific). It is bumped by hand,
       # as a patch: see docs/release.md.
