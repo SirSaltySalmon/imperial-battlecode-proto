@@ -2,9 +2,8 @@
 //! The HTTP side is `api::auth` and `api::teams`, the SQL is `db::users` (docs/api/auth.md).
 
 use crate::error::{ApiError, ApiResult};
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::{Algorithm, Argon2, Params, Version};
-use rand::{Rng, RngCore};
+use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version};
+use rand::Rng;
 
 /// A browser session lasts this long from sign-in.
 pub const SESSION_MS: i64 = 7 * 86_400_000;
@@ -149,13 +148,11 @@ fn argon2(memory_kib: u32) -> ApiResult<Argon2<'static>> {
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 
-/// A PHC string (`$argon2id$v=19$m=...`): the parameters and salt travel with the hash.
+/// A PHC string (`$argon2id$v=19$m=...`): the parameters and salt travel with the hash. The 16-byte salt
+/// comes from the OS RNG (argon2's `getrandom` feature).
 pub fn hash_password(password: &str, memory_kib: u32) -> ApiResult<String> {
-    let mut salt = [0u8; 16];
-    rand::rngs::OsRng.fill_bytes(&mut salt);
-    let salt = SaltString::encode_b64(&salt).map_err(ApiError::internal)?;
     Ok(argon2(memory_kib)?
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map_err(ApiError::internal)?
         .to_string())
 }
@@ -241,5 +238,13 @@ mod tests {
         assert!(!verify_password(Some(&hash), "correct horsE", 64));
         assert!(!verify_password(None, "correct horse", 64));
         assert!(!verify_password(Some("garbage"), "correct horse", 64));
+    }
+
+    #[test]
+    fn a_hash_from_argon2_0_5_still_verifies() {
+        // Made by `hash_password("correct horse", 64)` with argon2 0.5.3.
+        let old = "$argon2id$v=19$m=64,t=2,p=1$orIpL21ZO75tDSb8xYXqHg$sTkayvoc4b2CbpfveQgO3ffVUrS9OC/CPlR8fOm/5V4";
+        assert!(verify_password(Some(old), "correct horse", 64));
+        assert!(!verify_password(Some(old), "correct horsE", 64));
     }
 }
