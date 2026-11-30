@@ -59,9 +59,9 @@ pub fn is_sha256(s: &str) -> bool {
 
 /// `bytes` random bytes from the OS, hex encoded.
 pub fn random_hex(bytes: usize) -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut buf = vec![0u8; bytes];
-    rand::rngs::OsRng.fill_bytes(&mut buf);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut buf);
     hex(&buf)
 }
 
